@@ -14,7 +14,6 @@ import 'modo_mensal_screen.dart';
 
 class DashboardScreen extends StatelessWidget {
   final ResumoStats resumo;
-  final List<PontoEvolucaoBanca> evolucao;
   final List<Aposta> apostas;
   final List<PontoLucroDia> lucroPorDia;
   final List<ResumoPorCasa> resumoPorCasa;
@@ -24,7 +23,6 @@ class DashboardScreen extends StatelessWidget {
   const DashboardScreen({
     super.key,
     required this.resumo,
-    required this.evolucao,
     required this.apostas,
     required this.lucroPorDia,
     required this.resumoPorCasa,
@@ -171,7 +169,6 @@ class DashboardScreen extends StatelessWidget {
           children: [
             ResumoHeader(
               resumo: resumo,
-              evolucao: evolucao,
               apostas: apostas,
               lucroPorDia: lucroPorDia,
               resumoPorCasa: resumoPorCasa,

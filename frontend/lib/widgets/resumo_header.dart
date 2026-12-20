@@ -14,7 +14,6 @@ import 'seletor_periodo.dart';
 
 class ResumoHeader extends StatefulWidget {
   final ResumoStats resumo;
-  final List<PontoEvolucaoBanca> evolucao;
   final List<Aposta> apostas;
   final List<PontoLucroDia> lucroPorDia;
   final List<ResumoPorCasa> resumoPorCasa;
@@ -23,7 +22,6 @@ class ResumoHeader extends StatefulWidget {
   const ResumoHeader({
     super.key,
     required this.resumo,
-    required this.evolucao,
     required this.apostas,
     required this.lucroPorDia,
     required this.resumoPorCasa,
@@ -37,7 +35,10 @@ class ResumoHeader extends StatefulWidget {
 class _ResumoHeaderState extends State<ResumoHeader> {
   PeriodoSelecionado _periodo = PeriodoSelecionado.tudo;
 
-  List<Aposta> get _apostasFiltradas {
+  /// Filtra pelo período escolhido. É chamado UMA vez por build e o
+  /// resultado é repassado pra todas as contas da tela — antes cada conta
+  /// (resumo, por casa, por tipster, gráficos) refazia o filtro sozinha.
+  List<Aposta> _filtrarPorPeriodo() {
     final inicio = _periodo.inicio;
     final fim = _periodo.fim;
     return widget.apostas.where((a) {
@@ -47,15 +48,12 @@ class _ResumoHeaderState extends State<ResumoHeader> {
     }).toList();
   }
 
-
-  ResumoCalculado get _resumoFiltrado => calcularResumoLocal(_apostasFiltradas);
-
   /// Junta o lucro/estatísticas calculadas localmente (respeitam o filtro
   /// de período) com a banca por casa que vem do backend (sempre o
   /// histórico completo de depósitos — não faz sentido "filtrar por
   /// período" quanto você já depositou no total, é uma pergunta diferente
   /// de "quanto rendeu nesse período").
-  List<ResumoPorCasa> get _resumoPorCasaFiltrado {
+  List<ResumoPorCasa> _resumoPorCasaFiltrado(List<Aposta> apostasFiltradas) {
     final semFiltro = !_periodo.ehPersonalizado && _periodo.preset == PeriodoFiltro.tudo;
     if (semFiltro) {
       // sem filtro: usa direto o que o backend já manda, sem recalcular
@@ -68,7 +66,7 @@ class _ResumoHeaderState extends State<ResumoHeader> {
     // banca (inicial/atual de cada casa) continua sendo sempre o total
     // histórico do backend — não tem como saber "quanto tinha na casa
     // naquele período específico", só faz sentido como valor de sempre.
-    final local = calcularResumoPorCasaLocal(_apostasFiltradas);
+    final local = calcularResumoPorCasaLocal(apostasFiltradas);
     final bancaPorNome = {for (final c in widget.resumoPorCasa) c.casa: c};
 
     return local.map((c) {
@@ -89,15 +87,11 @@ class _ResumoHeaderState extends State<ResumoHeader> {
     }).toList();
   }
 
-  List<ResumoPorTipster> get _resumoPorTipsterFiltrado => calcularResumoPorTipsterLocal(_apostasFiltradas);
-
-  List<PontoEvolucaoBanca> get _evolucaoTotal =>
-      construirEvolucaoLocal(_apostasFiltradas, widget.resumo.bancaInicial);
-
   @override
   Widget build(BuildContext context) {
     final formatoMoeda = NumberFormat.currency(locale: 'pt_BR', symbol: 'R\$');
-    final resumoPeriodo = _resumoFiltrado;
+    final apostasFiltradas = _filtrarPorPeriodo();
+    final resumoPeriodo = calcularResumoLocal(apostasFiltradas);
     final corLucroPeriodo = resumoPeriodo.lucroTotal >= 0 ? AppColors.green : AppColors.red;
     final eTudo = !_periodo.ehPersonalizado && _periodo.preset == PeriodoFiltro.tudo;
 
@@ -156,11 +150,11 @@ class _ResumoHeaderState extends State<ResumoHeader> {
           const SizedBox(height: 16),
           SeletorPeriodo(selecionado: _periodo, onSelecionar: (p) => setState(() => _periodo = p)),
           const SizedBox(height: 10),
-          EvolucaoBancaChart(pontos: _evolucaoTotal),
+          EvolucaoBancaChart(pontos: construirEvolucaoLocal(apostasFiltradas, widget.resumo.bancaInicial)),
           const SizedBox(height: 18),
           const Text('Lucro por aposta', style: TextStyle(color: AppColors.textoSecundario, fontSize: 13)),
           const SizedBox(height: 8),
-          LucroBarChart(apostas: _apostasFiltradas),
+          LucroBarChart(apostas: apostasFiltradas),
           const SizedBox(height: 14),
           Row(
             children: [
@@ -201,11 +195,11 @@ class _ResumoHeaderState extends State<ResumoHeader> {
           const SizedBox(height: 18),
           const Text('Resumo por casa', style: TextStyle(color: AppColors.textoSecundario, fontSize: 13, fontWeight: FontWeight.w600)),
           const SizedBox(height: 8),
-          ResumoCasasList(casas: _resumoPorCasaFiltrado),
+          ResumoCasasList(casas: _resumoPorCasaFiltrado(apostasFiltradas)),
           const SizedBox(height: 18),
           const Text('Resumo por tipster', style: TextStyle(color: AppColors.textoSecundario, fontSize: 13, fontWeight: FontWeight.w600)),
           const SizedBox(height: 8),
-          ResumoTipstersList(tipsters: _resumoPorTipsterFiltrado),
+          ResumoTipstersList(tipsters: calcularResumoPorTipsterLocal(apostasFiltradas)),
         ],
       ),
     );

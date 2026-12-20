@@ -174,16 +174,21 @@ class BetUpdate(BaseModel):
     tipster: str | None = None
 
 
-class BetOut(BetBase):
+class BetListOut(BetBase):
+    """Aposta como aparece na LISTA (GET /apostas/): sem os dados de OCR,
+    que são JSONs grandes e o app não usa na listagem."""
     model_config = ConfigDict(from_attributes=True)
 
     id: int
     lucro: float | None
     origem: OrigemRegistro
-    blocos_ocr: list[BlocoOCR] | None = None
-    sugestao_original: RascunhoAposta | None = None
     criado_em: datetime
     atualizado_em: datetime
+
+
+class BetOut(BetListOut):
+    blocos_ocr: list[BlocoOCR] | None = None
+    sugestao_original: RascunhoAposta | None = None
 
 
 class CalcularRetornoRequest(BaseModel):

@@ -55,7 +55,7 @@ def _agrupar_palavras_em_linhas(anotacoes_palavras: list) -> list[dict]:
     return resultado
 
 
-async def ler_texto_da_imagem(imagem_bytes: bytes) -> str | None:
+def ler_texto_da_imagem(imagem_bytes: bytes) -> str | None:
     """Manda a imagem pra Cloud Vision e devolve o texto já organizado em
     linhas (join com \\n) — ou None se não conseguir ler (sem chave
     configurada, erro na API, ou nenhum texto detectado)."""
@@ -78,8 +78,8 @@ async def ler_texto_da_imagem(imagem_bytes: bytes) -> str | None:
         ]
     }
 
-    async with httpx.AsyncClient(timeout=30) as client:
-        resposta = await client.post(f"{GOOGLE_VISION_URL}?key={api_key}", json=corpo_requisicao)
+    with httpx.Client(timeout=30) as client:
+        resposta = client.post(f"{GOOGLE_VISION_URL}?key={api_key}", json=corpo_requisicao)
 
     if resposta.status_code >= 400:
         return None

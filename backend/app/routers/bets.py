@@ -17,7 +17,7 @@ def criar_aposta(
     return crud.criar_aposta(db, usuario.id, aposta)
 
 
-@router.get("/", response_model=list[schemas.BetOut])
+@router.get("/", response_model=list[schemas.BetListOut])
 def listar_apostas(
     skip: int = 0,
     limit: int = 10_000,  # alto o bastante pra cobrir o uso real de uma pessoa; a paginação de exibição é feita no app

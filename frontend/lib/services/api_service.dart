@@ -28,6 +28,12 @@ class ApiConfig {
   }
 }
 
+/// Um único cliente HTTP pro app inteiro. Chamar `http.get(...)` direto
+/// cria (e fecha) um cliente novo a cada requisição — no celular isso
+/// significa abrir uma conexão HTTPS nova toda vez. Reaproveitando o
+/// mesmo cliente, as conexões ficam abertas e são reusadas (keep-alive).
+final http.Client clienteHttp = http.Client();
+
 class ApiException implements Exception {
   final String mensagem;
   ApiException(this.mensagem);
@@ -63,14 +69,14 @@ class ApiService {
   // ---------------- Casas ----------------
 
   Future<List<Casa>> listarCasas() async {
-    final resposta = await http.get(_uri('/casas/'), headers: _headers());
+    final resposta = await clienteHttp.get(_uri('/casas/'), headers: _headers());
     _verificarErro(resposta);
     final lista = jsonDecode(utf8.decode(resposta.bodyBytes)) as List;
     return lista.map((j) => Casa.fromJson(j)).toList();
   }
 
   Future<Casa> criarCasa(String nome) async {
-    final resposta = await http.post(
+    final resposta = await clienteHttp.post(
       _uri('/casas/'),
       headers: _headers(json: true),
       body: jsonEncode({'nome': nome}),
@@ -82,14 +88,14 @@ class ApiService {
   // ---------------- Apostas ----------------
 
   Future<List<Aposta>> listarApostas() async {
-    final resposta = await http.get(_uri('/apostas/'), headers: _headers());
+    final resposta = await clienteHttp.get(_uri('/apostas/'), headers: _headers());
     _verificarErro(resposta);
     final lista = jsonDecode(utf8.decode(resposta.bodyBytes)) as List;
     return lista.map((j) => Aposta.fromJson(j)).toList();
   }
 
   Future<ResumoStats> obterResumo() async {
-    final resposta = await http.get(_uri('/apostas/resumo'), headers: _headers());
+    final resposta = await clienteHttp.get(_uri('/apostas/resumo'), headers: _headers());
     _verificarErro(resposta);
     return ResumoStats.fromJson(jsonDecode(utf8.decode(resposta.bodyBytes)));
   }
@@ -99,7 +105,7 @@ class ApiService {
     List<BlocoOCR>? blocosOcr,
     RascunhoAposta? sugestaoOriginal,
   }) async {
-    final resposta = await http.post(
+    final resposta = await clienteHttp.post(
       _uri('/apostas/'),
       headers: _headers(json: true),
       body: jsonEncode(aposta.paraCriacao(blocosOcr: blocosOcr, sugestaoOriginal: sugestaoOriginal)),
@@ -109,7 +115,7 @@ class ApiService {
   }
 
   Future<Aposta> atualizarAposta(int id, Map<String, dynamic> campos) async {
-    final resposta = await http.patch(
+    final resposta = await clienteHttp.patch(
       _uri('/apostas/$id'),
       headers: _headers(json: true),
       body: jsonEncode(campos),
@@ -119,43 +125,43 @@ class ApiService {
   }
 
   Future<Aposta> ciclarStatus(int id) async {
-    final resposta = await http.post(_uri('/apostas/$id/ciclar-status'), headers: _headers());
+    final resposta = await clienteHttp.post(_uri('/apostas/$id/ciclar-status'), headers: _headers());
     _verificarErro(resposta);
     return Aposta.fromJson(jsonDecode(utf8.decode(resposta.bodyBytes)));
   }
 
   Future<void> deletarAposta(int id) async {
-    final resposta = await http.delete(_uri('/apostas/$id'), headers: _headers());
+    final resposta = await clienteHttp.delete(_uri('/apostas/$id'), headers: _headers());
     _verificarErro(resposta);
   }
 
   Future<int> deletarTodasApostas() async {
-    final resposta = await http.delete(_uri('/apostas/todas', {'confirmacao': 'APAGAR TUDO'}), headers: _headers());
+    final resposta = await clienteHttp.delete(_uri('/apostas/todas', {'confirmacao': 'APAGAR TUDO'}), headers: _headers());
     _verificarErro(resposta);
     final json = jsonDecode(utf8.decode(resposta.bodyBytes));
     return json['apagadas'] as int;
   }
 
   Future<void> deletarCasa(int id) async {
-    final resposta = await http.delete(_uri('/casas/$id'), headers: _headers());
+    final resposta = await clienteHttp.delete(_uri('/casas/$id'), headers: _headers());
     _verificarErro(resposta);
   }
 
   Future<BancaPorLocalizacao> obterCapitalPorCasa() async {
-    final resposta = await http.get(_uri('/movimentacoes/capital-por-casa'), headers: _headers());
+    final resposta = await clienteHttp.get(_uri('/movimentacoes/capital-por-casa'), headers: _headers());
     _verificarErro(resposta);
     return BancaPorLocalizacao.fromJson(jsonDecode(utf8.decode(resposta.bodyBytes)));
   }
 
   Future<List<ResumoPorCasa>> obterResumoPorCasa() async {
-    final resposta = await http.get(_uri('/apostas/resumo-por-casa'), headers: _headers());
+    final resposta = await clienteHttp.get(_uri('/apostas/resumo-por-casa'), headers: _headers());
     _verificarErro(resposta);
     final lista = jsonDecode(utf8.decode(resposta.bodyBytes)) as List;
     return lista.map((j) => ResumoPorCasa.fromJson(j)).toList();
   }
 
   Future<List<PontoLucroDia>> obterLucroPorDia() async {
-    final resposta = await http.get(_uri('/apostas/lucro-por-dia'), headers: _headers());
+    final resposta = await clienteHttp.get(_uri('/apostas/lucro-por-dia'), headers: _headers());
     _verificarErro(resposta);
     final lista = jsonDecode(utf8.decode(resposta.bodyBytes)) as List;
     return lista.map((j) => PontoLucroDia.fromJson(j)).toList();
@@ -164,13 +170,13 @@ class ApiService {
   // ---------------- Configuração / banca ----------------
 
   Future<Configuracao> obterConfiguracao() async {
-    final resposta = await http.get(_uri('/configuracao/'), headers: _headers());
+    final resposta = await clienteHttp.get(_uri('/configuracao/'), headers: _headers());
     _verificarErro(resposta);
     return Configuracao.fromJson(jsonDecode(utf8.decode(resposta.bodyBytes)));
   }
 
   Future<Configuracao> definirBancaInicial(double valor) async {
-    final resposta = await http.put(
+    final resposta = await clienteHttp.put(
       _uri('/configuracao/'),
       headers: _headers(json: true),
       body: jsonEncode({'banca_inicial': valor}),
@@ -180,7 +186,7 @@ class ApiService {
   }
 
   Future<List<PontoEvolucaoBanca>> obterEvolucaoBanca() async {
-    final resposta = await http.get(_uri('/apostas/evolucao-banca'), headers: _headers());
+    final resposta = await clienteHttp.get(_uri('/apostas/evolucao-banca'), headers: _headers());
     _verificarErro(resposta);
     final lista = jsonDecode(utf8.decode(resposta.bodyBytes)) as List;
     return lista.map((j) => PontoEvolucaoBanca.fromJson(j)).toList();
@@ -189,7 +195,7 @@ class ApiService {
   // ---------------- Parsing (OCR) ----------------
 
   Future<RascunhoAposta> analisarBlocos(String casa, List<BlocoOCR> blocos) async {
-    final resposta = await http.post(
+    final resposta = await clienteHttp.post(
       _uri('/parsing/analisar'),
       headers: _headers(json: true),
       body: jsonEncode({'casa': casa, 'blocos': blocos.map((b) => b.toJson()).toList()}),
@@ -206,7 +212,7 @@ class ApiService {
     final request = http.MultipartRequest('POST', _uri('/ocr/ler-imagem'));
     request.headers.addAll(_headers());
     request.files.add(http.MultipartFile.fromBytes('arquivo', bytes, filename: imagem.name));
-    final resposta = await request.send();
+    final resposta = await clienteHttp.send(request);
     final corpo = await resposta.stream.bytesToString();
     if (resposta.statusCode >= 400) {
       String detalhe = corpo;
@@ -226,7 +232,7 @@ class ApiService {
     required double odd,
     required double aumentoPercentual,
   }) async {
-    final resposta = await http.post(
+    final resposta = await clienteHttp.post(
       _uri('/apostas/calcular-retorno-turbinado'),
       headers: _headers(json: true),
       body: jsonEncode({
@@ -246,7 +252,7 @@ class ApiService {
     final request = http.MultipartRequest('POST', _uri('/importacao/planilha'));
     request.headers.addAll(_headers());
     request.files.add(http.MultipartFile.fromBytes('arquivo', bytes, filename: nomeArquivo));
-    final resposta = await request.send();
+    final resposta = await clienteHttp.send(request);
     final corpo = await resposta.stream.bytesToString();
     if (resposta.statusCode >= 400) {
       String detalhe = corpo;
@@ -261,20 +267,20 @@ class ApiService {
   // ---------------- Telegram ----------------
 
   Future<Map<String, dynamic>> gerarCodigoTelegram() async {
-    final resposta = await http.post(_uri('/telegram/gerar-codigo'), headers: _headers());
+    final resposta = await clienteHttp.post(_uri('/telegram/gerar-codigo'), headers: _headers());
     _verificarErro(resposta);
     return jsonDecode(utf8.decode(resposta.bodyBytes)) as Map<String, dynamic>;
   }
 
   Future<bool> statusTelegram() async {
-    final resposta = await http.get(_uri('/telegram/status'), headers: _headers());
+    final resposta = await clienteHttp.get(_uri('/telegram/status'), headers: _headers());
     _verificarErro(resposta);
     final json = jsonDecode(utf8.decode(resposta.bodyBytes));
     return json['conectado'] as bool;
   }
 
   Future<void> desconectarTelegram() async {
-    final resposta = await http.post(_uri('/telegram/desconectar'), headers: _headers());
+    final resposta = await clienteHttp.post(_uri('/telegram/desconectar'), headers: _headers());
     _verificarErro(resposta);
   }
 
@@ -287,7 +293,7 @@ class ApiService {
     required double valor,
     required DateTime data,
   }) async {
-    final resposta = await http.post(
+    final resposta = await clienteHttp.post(
       _uri('/movimentacoes/'),
       headers: _headers(json: true),
       body: jsonEncode({
@@ -311,19 +317,19 @@ class ApiService {
     if (dataInicio != null) query['data_inicio'] = dataInicio.toIso8601String().split('T').first;
     if (dataFim != null) query['data_fim'] = dataFim.toIso8601String().split('T').first;
 
-    final resposta = await http.get(_uri('/movimentacoes/', query), headers: _headers());
+    final resposta = await clienteHttp.get(_uri('/movimentacoes/', query), headers: _headers());
     _verificarErro(resposta);
     final lista = jsonDecode(utf8.decode(resposta.bodyBytes)) as List;
     return lista.map((j) => Movimentacao.fromJson(j)).toList();
   }
 
   Future<void> deletarMovimentacao(int id) async {
-    final resposta = await http.delete(_uri('/movimentacoes/$id'), headers: _headers());
+    final resposta = await clienteHttp.delete(_uri('/movimentacoes/$id'), headers: _headers());
     _verificarErro(resposta);
   }
 
   Future<BancaPorLocalizacao> obterBancaPorLocalizacao() async {
-    final resposta = await http.get(_uri('/movimentacoes/banca-por-localizacao'), headers: _headers());
+    final resposta = await clienteHttp.get(_uri('/movimentacoes/banca-por-localizacao'), headers: _headers());
     _verificarErro(resposta);
     return BancaPorLocalizacao.fromJson(jsonDecode(utf8.decode(resposta.bodyBytes)));
   }
@@ -331,19 +337,19 @@ class ApiService {
   // ---------------- Unidade ----------------
 
   Future<StatusUnidade> obterStatusUnidade() async {
-    final resposta = await http.get(_uri('/configuracao/unidade'), headers: _headers());
+    final resposta = await clienteHttp.get(_uri('/configuracao/unidade'), headers: _headers());
     _verificarErro(resposta);
     return StatusUnidade.fromJson(jsonDecode(utf8.decode(resposta.bodyBytes)));
   }
 
   Future<StatusUnidade> recalcularUnidade() async {
-    final resposta = await http.post(_uri('/configuracao/unidade/recalcular'), headers: _headers());
+    final resposta = await clienteHttp.post(_uri('/configuracao/unidade/recalcular'), headers: _headers());
     _verificarErro(resposta);
     return StatusUnidade.fromJson(jsonDecode(utf8.decode(resposta.bodyBytes)));
   }
 
   Future<StatusUnidade> definirIntervaloUnidade(int dias) async {
-    final resposta = await http.put(
+    final resposta = await clienteHttp.put(
       _uri('/configuracao/unidade/intervalo'),
       headers: _headers(json: true),
       body: jsonEncode({'intervalo_dias': dias}),
@@ -355,7 +361,7 @@ class ApiService {
   // ---------------- Sugestão de depósito ----------------
 
   Future<SugestaoDeposito> obterSugestaoDeposito({required double bancaTotalMes, int diasPeriodo = 30}) async {
-    final resposta = await http.post(
+    final resposta = await clienteHttp.post(
       _uri('/movimentacoes/sugestao-deposito'),
       headers: _headers(json: true),
       body: jsonEncode({'banca_total_mes': bancaTotalMes, 'dias_periodo': diasPeriodo}),
@@ -367,13 +373,13 @@ class ApiService {
   // ---------------- Ciclos mensais ----------------
 
   Future<bool> obterModoMensal() async {
-    final resposta = await http.get(_uri('/ciclos/modo-mensal'), headers: _headers());
+    final resposta = await clienteHttp.get(_uri('/ciclos/modo-mensal'), headers: _headers());
     _verificarErro(resposta);
     return (jsonDecode(utf8.decode(resposta.bodyBytes)) as Map)['ativado'] as bool;
   }
 
   Future<bool> definirModoMensal(bool ativado) async {
-    final resposta = await http.put(
+    final resposta = await clienteHttp.put(
       _uri('/ciclos/modo-mensal'),
       headers: _headers(json: true),
       body: jsonEncode({'ativado': ativado}),
@@ -383,7 +389,7 @@ class ApiService {
   }
 
   Future<CicloMensal?> obterCicloAtual() async {
-    final resposta = await http.get(_uri('/ciclos/atual'), headers: _headers());
+    final resposta = await clienteHttp.get(_uri('/ciclos/atual'), headers: _headers());
     _verificarErro(resposta);
     final corpo = utf8.decode(resposta.bodyBytes);
     if (corpo == 'null') return null;
@@ -391,7 +397,7 @@ class ApiService {
   }
 
   Future<CicloMensal> iniciarCiclo({String? nome}) async {
-    final resposta = await http.post(
+    final resposta = await clienteHttp.post(
       _uri('/ciclos/iniciar'),
       headers: _headers(json: true),
       body: jsonEncode({'nome': nome}),
@@ -401,14 +407,14 @@ class ApiService {
   }
 
   Future<List<CicloMensal>> listarCiclos() async {
-    final resposta = await http.get(_uri('/ciclos/'), headers: _headers());
+    final resposta = await clienteHttp.get(_uri('/ciclos/'), headers: _headers());
     _verificarErro(resposta);
     final lista = jsonDecode(utf8.decode(resposta.bodyBytes)) as List;
     return lista.map((j) => CicloMensal.fromJson(j)).toList();
   }
 
   Future<DashboardCiclo> obterDashboardCiclo(int cicloId) async {
-    final resposta = await http.get(_uri('/ciclos/$cicloId/dashboard'), headers: _headers());
+    final resposta = await clienteHttp.get(_uri('/ciclos/$cicloId/dashboard'), headers: _headers());
     _verificarErro(resposta);
     return DashboardCiclo.fromJson(jsonDecode(utf8.decode(resposta.bodyBytes)));
   }

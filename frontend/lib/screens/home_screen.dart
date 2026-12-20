@@ -24,7 +24,6 @@ class _HomeScreenState extends State<HomeScreen> {
 
   List<Aposta> _apostas = [];
   ResumoStats _resumo = ResumoStats.vazio();
-  List<PontoEvolucaoBanca> _evolucao = [];
   List<PontoLucroDia> _lucroPorDia = [];
   List<ResumoPorCasa> _resumoPorCasa = [];
   bool _carregando = true;
@@ -125,16 +124,17 @@ class _HomeScreenState extends State<HomeScreen> {
       final resultados = await Future.wait([
         _api.listarApostas(),
         _api.obterResumo(),
-        _api.obterEvolucaoBanca(),
         _api.obterLucroPorDia(),
         _api.obterResumoPorCasa(),
       ]);
+      // A evolução da banca não é buscada no servidor: o gráfico é montado
+      // no próprio app (construirEvolucaoLocal), pra acompanhar o filtro de
+      // período — buscar /apostas/evolucao-banca aqui era trabalho jogado fora.
       setState(() {
         _apostas = resultados[0] as List<Aposta>;
         _resumo = resultados[1] as ResumoStats;
-        _evolucao = resultados[2] as List<PontoEvolucaoBanca>;
-        _lucroPorDia = resultados[3] as List<PontoLucroDia>;
-        _resumoPorCasa = resultados[4] as List<ResumoPorCasa>;
+        _lucroPorDia = resultados[2] as List<PontoLucroDia>;
+        _resumoPorCasa = resultados[3] as List<ResumoPorCasa>;
       });
     } catch (e) {
       setState(() => _erro = 'Não consegui conectar com o servidor.\n$e');
@@ -232,7 +232,6 @@ class _HomeScreenState extends State<HomeScreen> {
     final paginas = [
       DashboardScreen(
         resumo: _resumo,
-        evolucao: _evolucao,
         apostas: _apostas,
         lucroPorDia: _lucroPorDia,
         resumoPorCasa: _resumoPorCasa,
