@@ -194,6 +194,29 @@ class ApiService {
 
   // ---------------- Parsing (OCR) ----------------
 
+  /// Lê TODAS as apostas de uma print (ex: histórico da 99play, com várias
+  /// por imagem). Casas sem leitor próprio devolvem uma lista com uma só.
+  Future<ResultadoAnaliseVarias> analisarVarias(String casa, List<BlocoOCR> blocos) async {
+    final resposta = await clienteHttp.post(
+      _uri('/parsing/analisar-varias'),
+      headers: _headers(json: true),
+      body: jsonEncode({'casa': casa, 'blocos': blocos.map((b) => b.toJson()).toList()}),
+    );
+    _verificarErro(resposta);
+    return ResultadoAnaliseVarias.fromJson(jsonDecode(utf8.decode(resposta.bodyBytes)) as Map<String, dynamic>);
+  }
+
+  /// Salva várias apostas de uma vez (um commit só no servidor).
+  Future<int> criarApostasEmLote(List<Aposta> apostas, {Map<Aposta, RascunhoAposta>? sugestoes}) async {
+    final resposta = await clienteHttp.post(
+      _uri('/apostas/lote'),
+      headers: _headers(json: true),
+      body: jsonEncode(apostas.map((a) => a.paraCriacao(sugestaoOriginal: sugestoes?[a])).toList()),
+    );
+    _verificarErro(resposta);
+    return (jsonDecode(utf8.decode(resposta.bodyBytes))['criadas'] as num).toInt();
+  }
+
   Future<RascunhoAposta> analisarBlocos(String casa, List<BlocoOCR> blocos) async {
     final resposta = await clienteHttp.post(
       _uri('/parsing/analisar'),

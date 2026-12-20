@@ -15,6 +15,10 @@ class ApostaFormScreen extends StatefulWidget {
   final List<BlocoOCR>? blocosOcr; // guardado junto com a aposta (dataset de treino)
   final Uint8List? imagemBytes; // exibida no formulário, útil se o OCR errar e precisar ajustar na mão
   final Aposta? apostaExistente; // preenchido quando é EDIÇÃO de uma aposta já salva
+  /// Quando true, não salva no servidor: devolve a Aposta montada pra quem
+  /// abriu (usado pela tela de revisão do OCR, que salva tudo junto no fim).
+  final bool apenasRetornar;
+  final String? tipsterInicial; // ex: o que o OCR sugeriu
 
   const ApostaFormScreen({
     super.key,
@@ -24,6 +28,8 @@ class ApostaFormScreen extends StatefulWidget {
     this.blocosOcr,
     this.imagemBytes,
     this.apostaExistente,
+    this.apenasRetornar = false,
+    this.tipsterInicial,
   });
 
   @override
@@ -49,6 +55,7 @@ class _ApostaFormScreenState extends State<ApostaFormScreen> {
   late ResultadoAposta _resultado;
   late String _tipsterSelecionado;
   static const _opcoesTipster = ['Girino', 'Props', 'Águas', 'Própria', 'Outro'];
+  static const _tipsterPadrao = 'Águas'; // padrão do app inteiro (formulário, OCR e Telegram)
 
   @override
   void initState() {
@@ -57,9 +64,9 @@ class _ApostaFormScreenState extends State<ApostaFormScreen> {
     final a = widget.apostaExistente;
 
     _descricao = TextEditingController(text: a?.descricao ?? r?.descricao ?? '');
-    final tipsterAtual = a?.tipster;
+    final tipsterAtual = a?.tipster ?? widget.tipsterInicial;
     if (tipsterAtual == null || tipsterAtual.trim().isEmpty) {
-      _tipsterSelecionado = 'Girino';
+      _tipsterSelecionado = _tipsterPadrao;
       _tipster = TextEditingController();
     } else if (_opcoesTipster.contains(tipsterAtual)) {
       _tipsterSelecionado = tipsterAtual;
@@ -210,6 +217,10 @@ class _ApostaFormScreenState extends State<ApostaFormScreen> {
           origem: widget.origem,
           tipster: tipsterFinal,
         );
+        if (widget.apenasRetornar) {
+          if (mounted) Navigator.pop(context, aposta);
+          return;
+        }
         await _api.criarAposta(aposta, blocosOcr: widget.blocosOcr, sugestaoOriginal: widget.rascunho);
       }
       if (mounted) Navigator.pop(context, true);

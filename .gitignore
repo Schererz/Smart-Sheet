@@ -7,6 +7,10 @@ backend/apostas.db
 backend/.env
 backend/google-credentials.json
 backend/apostas_exportadas.xlsx
+# prints de treino do OCR são pessoais: só a estrutura das pastas vai pro git
+backend/tests/fixtures/*/**
+!backend/tests/fixtures/*/*/
+!backend/tests/fixtures/*/**/.gitkeep
 
 # ===================== Frontend (Flutter/Dart) =====================
 frontend/.dart_tool/

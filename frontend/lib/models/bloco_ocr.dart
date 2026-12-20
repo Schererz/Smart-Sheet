@@ -80,3 +80,38 @@ class RascunhoAposta {
         'resultado_sugerido': resultadoSugerido,
       };
 }
+
+/// Uma aposta que o OCR achou numa print, já no formato da tela de
+/// revisão. Espelha routers/parsing.py::RascunhoOcr.
+class RascunhoOcr {
+  final RascunhoAposta rascunho;
+  final String? tipster;
+  final bool jaRegistrada; // já existe aposta igual salva (ou repetida nas prints)
+
+  RascunhoOcr({required this.rascunho, this.tipster, this.jaRegistrada = false});
+
+  factory RascunhoOcr.fromJson(Map<String, dynamic> json) {
+    return RascunhoOcr(
+      rascunho: RascunhoAposta.fromJson(json),
+      tipster: json['tipster'] as String?,
+      jaRegistrada: json['ja_registrada'] as bool? ?? false,
+    );
+  }
+}
+
+/// Resposta do POST /parsing/analisar-varias.
+class ResultadoAnaliseVarias {
+  final List<RascunhoOcr> apostas;
+  final int ignoradas; // devolvidas/anuladas
+  final int incompletas; // cartões cortados na borda da print
+
+  ResultadoAnaliseVarias({required this.apostas, this.ignoradas = 0, this.incompletas = 0});
+
+  factory ResultadoAnaliseVarias.fromJson(Map<String, dynamic> json) {
+    return ResultadoAnaliseVarias(
+      apostas: (json['apostas'] as List).map((j) => RascunhoOcr.fromJson(j as Map<String, dynamic>)).toList(),
+      ignoradas: json['ignoradas'] as int? ?? 0,
+      incompletas: json['incompletas'] as int? ?? 0,
+    );
+  }
+}

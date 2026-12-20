@@ -6,28 +6,42 @@ isso não muda. No navegador não existe equivalente ao ML Kit (é uma
 biblioteca nativa Android/iOS), então a versão web manda a imagem pra cá,
 a gente chama a Cloud Vision, e devolve os blocos de texto no MESMO
 formato que o app já usa (schemas.BlocoOCR). Assim o resto do pipeline
-(parsing.py, os parsers por casa) não precisa saber de onde veio o texto.
+(parsing.py e os leitores de app/casas_ocr/) não precisa saber de onde veio o texto.
 
-Precisa da variável de ambiente GOOGLE_VISION_API_KEY configurada (veja
-o README pra como conseguir uma).
+Precisa da variável de ambiente GOOGLE_VISION_API_KEY configurada, e a
+Cloud Vision API ATIVADA (com faturamento) no projeto do Google Cloud
+dessa chave — senão o Google responde 403 PERMISSION_DENIED.
 """
 import base64
 import io
 import os
 
 import httpx
-from fastapi import APIRouter, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from PIL import Image
 
+from .. import models
+from ..deps import obter_usuario_atual
 from ..schemas import BlocoOCR
 
 router = APIRouter(prefix="/ocr", tags=["ocr"])
 
 GOOGLE_VISION_URL = "https://vision.googleapis.com/v1/images:annotate"
 
+# Dois trechos da mesma linha viram blocos SEPARADOS quando o espaço entre
+# eles é maior que isso (em múltiplos da altura do texto). Um espaço comum
+# entre palavras fica bem abaixo de 1x a altura; já colunas diferentes da
+# tela (ex: seleção à esquerda e odd à direita, "Aposta" e "Retorno") ficam
+# muito mais longe. Separar assim deixa a saída parecida com a do ML Kit do
+# celular, e os parsers conseguem usar a posição (esquerda/direita).
+FOLGA_ENTRE_COLUNAS = 1.5
+
 
 @router.post("/ler-imagem", response_model=list[BlocoOCR])
-async def ler_imagem(arquivo: UploadFile = File(...)):
+async def ler_imagem(
+    arquivo: UploadFile = File(...),
+    _usuario: models.Usuario = Depends(obter_usuario_atual),  # só quem está logado gasta a cota da Vision
+):
     api_key = os.getenv("GOOGLE_VISION_API_KEY")
     if not api_key:
         raise HTTPException(
@@ -36,54 +50,56 @@ async def ler_imagem(arquivo: UploadFile = File(...)):
         )
 
     conteudo = await arquivo.read()
-    imagem_base64 = base64.b64encode(conteudo).decode("utf-8")
+    anotacoes = await _chamar_vision(conteudo, api_key)
+    if not anotacoes:
+        return []
 
+    largura_img, altura_img = Image.open(io.BytesIO(conteudo)).size
+    return blocos_a_partir_de_anotacoes(anotacoes, largura_img, altura_img)
+
+
+async def _chamar_vision(conteudo: bytes, api_key: str) -> list:
     corpo_requisicao = {
         "requests": [
             {
-                "image": {"content": imagem_base64},
+                "image": {"content": base64.b64encode(conteudo).decode("utf-8")},
                 "features": [{"type": "TEXT_DETECTION"}],
             }
         ]
     }
-
     async with httpx.AsyncClient(timeout=30) as client:
         resposta = await client.post(f"{GOOGLE_VISION_URL}?key={api_key}", json=corpo_requisicao)
 
     if resposta.status_code >= 400:
         raise HTTPException(status_code=502, detail=f"Erro chamando a Google Vision: {resposta.text}")
+    return resposta.json().get("responses", [{}])[0].get("textAnnotations", [])
 
-    dados = resposta.json()
-    anotacoes = dados.get("responses", [{}])[0].get("textAnnotations", [])
-    if not anotacoes:
+
+def blocos_a_partir_de_anotacoes(anotacoes: list, largura_img: int, altura_img: int) -> list[BlocoOCR]:
+    """Converte a resposta da Vision (uma anotação por PALAVRA, com a
+    posição em pixels) em blocos normalizados (0 a 1). Separado da chamada
+    HTTP pra poder ser testado com respostas gravadas."""
+    if not largura_img or not altura_img:
         return []
-
     # O primeiro item é o texto inteiro concatenado (não interessa aqui);
-    # os itens seguintes são cada PALAVRA individual, com posição. A Cloud
-    # Vision não agrupa em linhas como o ML Kit do celular faz — agrupamos
-    # aqui pra manter o mesmo formato que os parsers por casa já esperam
-    # (frases inteiras tipo "Valor da Aposta", não palavras soltas).
-    larguraImg, alturaImg = Image.open(io.BytesIO(conteudo)).size
-    linhas = _agrupar_palavras_em_linhas(anotacoes[1:])
-
-    blocos = []
-    for linha in linhas:
-        blocos.append(
-            BlocoOCR(
-                texto=linha["texto"],
-                x=linha["x_min"] / larguraImg if larguraImg else 0,
-                y=linha["y_min"] / alturaImg if alturaImg else 0,
-                largura=(linha["x_max"] - linha["x_min"]) / larguraImg if larguraImg else 0,
-                altura=(linha["y_max"] - linha["y_min"]) / alturaImg if alturaImg else 0,
-            )
+    # os seguintes são cada PALAVRA individual, com posição.
+    trechos = _agrupar_palavras_em_trechos(anotacoes[1:])
+    return [
+        BlocoOCR(
+            texto=t["texto"],
+            x=t["x_min"] / largura_img,
+            y=t["y_min"] / altura_img,
+            largura=(t["x_max"] - t["x_min"]) / largura_img,
+            altura=(t["y_max"] - t["y_min"]) / altura_img,
         )
-    return blocos
+        for t in trechos
+    ]
 
 
-def _agrupar_palavras_em_linhas(anotacoes_palavras: list) -> list[dict]:
-    """Agrupa palavras detectadas pela Cloud Vision em linhas, com base na
-    proximidade vertical — palavras cujo centro Y está próximo o bastante
-    (relativo à altura delas) são consideradas da mesma linha."""
+def _agrupar_palavras_em_trechos(anotacoes_palavras: list) -> list[dict]:
+    """Agrupa as palavras em linhas (pela proximidade vertical) e, dentro de
+    cada linha, em trechos contínuos — quebrando onde houver um espaço
+    grande entre uma palavra e a próxima (colunas diferentes da tela)."""
     palavras = []
     for item in anotacoes_palavras:
         vertices = item.get("boundingPoly", {}).get("vertices", [])
@@ -114,14 +130,39 @@ def _agrupar_palavras_em_linhas(anotacoes_palavras: list) -> list[dict]:
 
     linhas.sort(key=lambda linha: sum(p["y_centro"] for p in linha) / len(linha))
 
-    resultado = []
+    trechos = []
     for linha in linhas:
         linha.sort(key=lambda p: p["x_min"])
-        resultado.append({
-            "texto": " ".join(p["texto"] for p in linha),
-            "x_min": min(p["x_min"] for p in linha),
-            "x_max": max(p["x_max"] for p in linha),
-            "y_min": min(p["y_min"] for p in linha),
-            "y_max": max(p["y_max"] for p in linha),
-        })
-    return resultado
+        altura_media = sum(p["y_max"] - p["y_min"] for p in linha) / len(linha)
+        atual = [linha[0]]
+        for anterior, palavra in zip(linha, linha[1:]):
+            if palavra["x_min"] - anterior["x_max"] > altura_media * FOLGA_ENTRE_COLUNAS:
+                trechos.append(_fechar_trecho(atual))
+                atual = []
+            atual.append(palavra)
+        trechos.append(_fechar_trecho(atual))
+    return trechos
+
+
+def _juntar_palavras(textos: list[str]) -> str:
+    """Junta as palavras com espaço, menos onde a pontuação encosta na palavra.
+
+    A Vision devolve "(", ")", "...", "," etc. como palavras separadas; juntar
+    tudo com espaço daria "Fulham ( +1,5 )" em vez de "Fulham (+1,5)".
+    """
+    texto = ""
+    for palavra in textos:
+        if texto and not texto.endswith(("(", "[")) and not palavra.startswith((")", "]", ",", ".", ":", ";", "!", "?", "%")):
+            texto += " "
+        texto += palavra
+    return texto
+
+
+def _fechar_trecho(palavras: list[dict]) -> dict:
+    return {
+        "texto": _juntar_palavras([p["texto"] for p in palavras]),
+        "x_min": min(p["x_min"] for p in palavras),
+        "x_max": max(p["x_max"] for p in palavras),
+        "y_min": min(p["y_min"] for p in palavras),
+        "y_max": max(p["y_max"] for p in palavras),
+    }

@@ -7,7 +7,7 @@ import '../services/api_service.dart';
 import '../services/ocr_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/carregando_animado.dart';
-import 'aposta_form_screen.dart';
+import 'revisar_apostas_ocr_screen.dart';
 
 class CapturarApostaScreen extends StatefulWidget {
   final String casa;
@@ -56,8 +56,18 @@ class _CapturarApostaScreenState extends State<CapturarApostaScreen> {
     if (!_processando) _processarFila();
   }
 
+  /// Lê todas as prints da fila (cada uma pode ter várias apostas), junta
+  /// tudo e abre UMA tela de revisão no fim — em vez de um formulário por
+  /// print. A mesma aposta aparecendo em duas prints vem marcada como
+  /// repetida pelo servidor.
   Future<void> _processarFila() async {
     setState(() => _processando = true);
+
+    final itens = <ItemRevisaoOcr>[];
+    final chavesVistas = <String>{};
+    var ignoradas = 0;
+    var incompletas = 0;
+    var falhas = 0;
 
     while (_fila.isNotEmpty) {
       final imagem = _fila.removeAt(0);
@@ -66,33 +76,43 @@ class _CapturarApostaScreenState extends State<CapturarApostaScreen> {
       try {
         final bytesImagem = await imagem.readAsBytes();
         final blocos = await _lerImagem(imagem);
-        final rascunho = await _api.analisarBlocos(widget.casa, blocos);
-
-        if (!mounted) return;
-        final salvou = await Navigator.push<bool>(
-          context,
-          MaterialPageRoute(
-            builder: (_) => ApostaFormScreen(
-              casa: widget.casa,
-              origem: 'ocr',
-              rascunho: rascunho,
-              blocosOcr: blocos,
-              imagemBytes: bytesImagem,
-            ),
-          ),
-        );
-        if (salvou == true) _salvas++;
-      } catch (e) {
-        if (mounted) {
-          setState(() => _erro = 'Não consegui processar uma das imagens: $e');
+        final resultado = await _api.analisarVarias(widget.casa, blocos);
+        ignoradas += resultado.ignoradas;
+        incompletas += resultado.incompletas;
+        for (final r in resultado.apostas) {
+          final item = RevisarApostasOcrScreen.itemDoRascunho(widget.casa, r, bytesImagem);
+          // repetida entre prints DIFERENTES da mesma fila (o servidor só
+          // compara dentro de uma print e com o que já está salvo)
+          final s = r.rascunho;
+          final chave = '${s.dataSugerida}|${s.odd}|${s.valorApostado}|${s.descricao}';
+          if (s.odd != null && !chavesVistas.add(chave)) item.selecionada = false;
+          itens.add(item);
         }
+      } catch (e) {
+        falhas++;
+        if (mounted) setState(() => _erro = 'Não consegui processar uma das imagens: $e');
       }
     }
 
     _totalNaFila = 0;
-    if (mounted) setState(() => _processando = false);
+    if (!mounted) return;
+    setState(() => _processando = false);
+    if (itens.isEmpty && falhas > 0) return; // só deu erro: deixa a mensagem na tela
 
-    // Fila acabou: se salvou pelo menos uma, avisa a tela anterior pra recarregar.
+    final salvou = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => RevisarApostasOcrScreen(
+          casa: widget.casa,
+          itens: itens,
+          ignoradas: ignoradas,
+          incompletas: incompletas,
+        ),
+      ),
+    );
+    if (salvou == true) _salvas++;
+
+    // avisa a tela anterior pra recarregar
     if (_salvas > 0 && mounted) {
       Navigator.pop(context, true);
     }

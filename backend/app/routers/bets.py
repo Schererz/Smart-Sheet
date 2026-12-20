@@ -17,6 +17,17 @@ def criar_aposta(
     return crud.criar_aposta(db, usuario.id, aposta)
 
 
+@router.post("/lote")
+def criar_apostas_em_lote(
+    apostas: list[schemas.BetCreate],
+    db: Session = Depends(get_db),
+    usuario: models.Usuario = Depends(obter_usuario_atual),
+):
+    """Salva várias apostas de uma vez (ex: as que a tela de revisão do
+    OCR encontrou numa ou mais prints) — um commit só."""
+    return {"criadas": crud.criar_apostas_em_lote(db, usuario.id, apostas)}
+
+
 @router.get("/", response_model=list[schemas.BetListOut])
 def listar_apostas(
     skip: int = 0,

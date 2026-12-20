@@ -32,7 +32,7 @@ não importa de qual "bloco" ela veio):
     💰 3u
 
 Sempre que a mensagem tiver unidades, o tipster vira "Props"
-automaticamente — em qualquer outro caso, o tipster padrão é "Girino"
+automaticamente — em qualquer outro caso, o tipster padrão é "Águas"
 (único usuário desse bot por enquanto, então não precisa perguntar).
 """
 import re
@@ -40,7 +40,7 @@ import unicodedata
 from dataclasses import dataclass
 
 VALOR_POR_UNIDADE = 5.0  # 1u = R$5, fixo — não depende da banca
-TIPSTER_PADRAO = "Girino"
+TIPSTER_PADRAO = "Águas"  # padrão pra tudo (app, OCR e Telegram), pedido do usuário
 TIPSTER_UNIDADES = "Props"
 
 # Tipsters que mandam mensagem no MESMO formato do padrão (Girino), então
@@ -49,6 +49,7 @@ TIPSTER_UNIDADES = "Props"
 # veio. A chave é o nome já normalizado (sem acento, minúsculo).
 TIPSTERS_POR_PREFIXO = {
     "aguas": "Águas",
+    "girino": "Girino",  # o padrão virou Águas; escrevendo "girino" antes, marca Girino
 }
 
 
@@ -95,7 +96,7 @@ class ApostaTelegram:
     def tipster(self) -> str:
         """Prioridade: o que o usuário escreveu antes da mensagem (ex:
         "aguas") > detecção automática por unidades (Props) > padrão
-        (Girino)."""
+        (Águas)."""
         if self.tipster_informado:
             return self.tipster_informado
         return TIPSTER_UNIDADES if self.unidades is not None else TIPSTER_PADRAO
