@@ -15,6 +15,16 @@ from sqlalchemy.orm import sessionmaker, declarative_base
 
 DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./apostas.db")
 
+# Fixa o driver do Postgres no psycopg2 (o que está no requirements.txt).
+# A partir do SQLAlchemy 2.1, uma URL "postgresql://" sem driver passou a
+# usar o psycopg (versão 3) por padrão — que não está instalado, e isso
+# derrubou o deploy no Render (que instala tudo do zero). "postgres://"
+# (formato que alguns provedores entregam) nem é aceito mais.
+for _prefixo in ("postgresql://", "postgres://"):
+    if DATABASE_URL.startswith(_prefixo):
+        DATABASE_URL = "postgresql+psycopg2://" + DATABASE_URL[len(_prefixo):]
+        break
+
 connect_args = {"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {}
 
 engine = create_engine(DATABASE_URL, connect_args=connect_args)
