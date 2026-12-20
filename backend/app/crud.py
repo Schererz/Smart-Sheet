@@ -2,7 +2,7 @@ from datetime import date, datetime, timedelta
 import re
 import secrets
 
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 from sqlalchemy import case, func
 
 from . import models, schemas
@@ -116,19 +116,36 @@ def deletar_casa(db: Session, usuario_id: int, casa_id: int):
 
 
 
-def registrar_uso_casa(db: Session, usuario_id: int, nome: str):
-    """Sobe o contador de uso da casa. Se por algum motivo a casa ainda não
-    existir (app desatualizado, etc.), cria ela na hora — não trava o fluxo."""
-    casa, _ = criar_casa(db, usuario_id, nome)
-    casa.vezes_usada += 1
-    db.commit()
+def _mapa_casas(db: Session, usuario_id: int) -> dict[str, models.Casa]:
+    """Todas as casas do usuário indexadas pela chave normalizada — uma
+    consulta só, reaproveitada pra canonicalizar o nome e achar (ou criar)
+    a casa ao registrar apostas."""
+    casas = db.query(models.Casa).filter(models.Casa.usuario_id == usuario_id).all()
+    mapa: dict[str, models.Casa] = {}
+    for casa in casas:
+        mapa.setdefault(_chave_normalizada(casa.nome), casa)
+    return mapa
 
 
-def criar_aposta(db: Session, usuario_id: int, aposta: schemas.BetCreate):
+def _montar_aposta(
+    usuario_id: int, aposta: schemas.BetCreate, casas_por_chave: dict[str, models.Casa], db: Session
+) -> models.Bet:
+    """Prepara a aposta (nome de casa canônico, retorno e lucro calculados)
+    e sobe o contador de uso da casa — criando a casa na hora se ela ainda
+    não existir (app desatualizado, importação, Telegram...). Não faz
+    commit: quem chama decide quando gravar, o que permite gravar várias
+    apostas de uma vez só."""
     dados = aposta.model_dump()
 
-
-    dados["casa_de_apostas"] = canonicalizar_nome_casa(db, usuario_id, dados["casa_de_apostas"])
+    nome_bruto = dados["casa_de_apostas"]
+    chave = _chave_normalizada(nome_bruto)
+    casa = casas_por_chave.get(chave)
+    if casa is None:
+        casa = models.Casa(usuario_id=usuario_id, nome=nome_bruto.strip(), vezes_usada=0)
+        db.add(casa)
+        casas_por_chave[chave] = casa
+    casa.vezes_usada = (casa.vezes_usada or 0) + 1
+    dados["casa_de_apostas"] = casa.nome
 
     if dados.get("aumento_percentual"):
         dados["retorno_potencial"] = models.calcular_retorno_com_aumento(
@@ -137,17 +154,36 @@ def criar_aposta(db: Session, usuario_id: int, aposta: schemas.BetCreate):
     if dados["resultado"] == models.ResultadoAposta.green and dados["retorno_potencial"] is None:
         dados["retorno_potencial"] = round(dados["valor_apostado"] * dados["odd"], 2)
     lucro = models.calcular_lucro(dados["valor_apostado"], dados["retorno_potencial"], dados["resultado"], dados["odd"])
-    db_aposta = models.Bet(**dados, usuario_id=usuario_id, lucro=lucro)
+    return models.Bet(**dados, usuario_id=usuario_id, lucro=lucro)
+
+
+def criar_aposta(db: Session, usuario_id: int, aposta: schemas.BetCreate):
+    db_aposta = _montar_aposta(usuario_id, aposta, _mapa_casas(db, usuario_id), db)
     db.add(db_aposta)
-    registrar_uso_casa(db, usuario_id, dados["casa_de_apostas"])
     db.commit()
     db.refresh(db_aposta)
     return db_aposta
 
 
+def criar_apostas_em_lote(db: Session, usuario_id: int, apostas: list[schemas.BetCreate]) -> int:
+    """Mesma regra do criar_aposta, mas pra muitas apostas (importação de
+    planilha): lê as casas uma vez e grava tudo num único commit, em vez
+    de várias idas ao banco por linha."""
+    if not apostas:
+        return 0
+    casas_por_chave = _mapa_casas(db, usuario_id)
+    for aposta in apostas:
+        db.add(_montar_aposta(usuario_id, aposta, casas_por_chave, db))
+    db.commit()
+    return len(apostas)
+
+
 def listar_apostas(db: Session, usuario_id: int, skip: int = 0, limit: int = 10_000):
+    """Os dados de OCR (blocos + sugestão) são JSONs grandes que a lista
+    não usa — ficam de fora da consulta (defer) e da resposta."""
     return (
         db.query(models.Bet)
+        .options(defer(models.Bet.blocos_ocr), defer(models.Bet.sugestao_original))
         .filter(models.Bet.usuario_id == usuario_id)
         .order_by(models.Bet.data.desc(), models.Bet.id.desc())
         .offset(skip)
@@ -312,7 +348,7 @@ def obter_resumo_por_casa(db: Session, usuario_id: int) -> list[dict]:
     diminui, só cresce a cada depósito novo). A "atual" é essa soma,
     menos os saques, mais o lucro das apostas na casa — reflete de
     verdade quanto tem ali agora."""
-    casas, depositos_por_casa, saques_por_casa, _ = _movimentacoes_e_lucro_por_casa(db, usuario_id)
+    casas, depositos_por_casa, saques_por_casa, _ = _movimentacoes_e_lucro_por_casa(db, usuario_id, incluir_lucro=False)
     depositos_por_nome = {c.nome: depositos_por_casa.get(c.id, 0.0) for c in casas}
     saques_por_nome = {c.nome: saques_por_casa.get(c.id, 0.0) for c in casas}
 
@@ -498,10 +534,23 @@ def deletar_movimentacao(db: Session, usuario_id: int, movimentacao_id: int):
     return mov
 
 
-def _movimentacoes_e_lucro_por_casa(db: Session, usuario_id: int):
+def _banca_atual(db: Session, usuario_id: int, config: models.Configuracao | None = None) -> float:
+    """banca inicial + soma do lucro de todas as apostas. Mesmo valor que
+    calcular_resumo devolve em "banca_atual", mas com uma única soma em
+    vez do resumo inteiro (10 agregações) — pra quem só precisa disso."""
+    if config is None:
+        config = obter_configuracao(db, usuario_id)
+    lucro_total = (
+        db.query(func.sum(models.Bet.lucro)).filter(models.Bet.usuario_id == usuario_id).scalar()
+    ) or 0.0
+    return round(config.banca_inicial + lucro_total, 2)
+
+
+def _movimentacoes_e_lucro_por_casa(db: Session, usuario_id: int, incluir_lucro: bool = True):
     """Helper compartilhado entre as duas visões (depósito e saque):
     devolve as casas, e os totais de depósito/saque/lucro agrupados por
-    casa — 2 consultas no total, não importa quantas casas existam."""
+    casa — 3 consultas no total, não importa quantas casas existam (2 se
+    incluir_lucro=False, pra quem não usa o lucro por casa)."""
     casas = listar_casas(db, usuario_id)
 
     movimentacoes_agrupadas = (
@@ -522,12 +571,14 @@ def _movimentacoes_e_lucro_por_casa(db: Session, usuario_id: int):
         else:
             saques_por_casa[casa_id] = soma or 0.0
 
-    lucro_por_casa_nome = dict(
-        db.query(models.Bet.casa_de_apostas, func.sum(models.Bet.lucro))
-        .filter(models.Bet.usuario_id == usuario_id)
-        .group_by(models.Bet.casa_de_apostas)
-        .all()
-    )
+    lucro_por_casa_nome: dict[str, float] = {}
+    if incluir_lucro:
+        lucro_por_casa_nome = dict(
+            db.query(models.Bet.casa_de_apostas, func.sum(models.Bet.lucro))
+            .filter(models.Bet.usuario_id == usuario_id)
+            .group_by(models.Bet.casa_de_apostas)
+            .all()
+        )
 
     return casas, depositos_por_casa, saques_por_casa, lucro_por_casa_nome
 
@@ -545,7 +596,7 @@ def calcular_capital_por_casa(db: Session, usuario_id: int) -> dict:
     config = obter_configuracao(db, usuario_id)
     banca_inicial = config.banca_inicial
 
-    casas, depositos_por_casa, _, _ = _movimentacoes_e_lucro_por_casa(db, usuario_id)
+    casas, depositos_por_casa, _, _ = _movimentacoes_e_lucro_por_casa(db, usuario_id, incluir_lucro=False)
 
     resultado_casas = []
     total_depositado = 0.0
@@ -564,8 +615,7 @@ def calcular_banca_por_localizacao(db: Session, usuario_id: int) -> dict:
     (depósito − saque + lucro das apostas daquela casa), como fatia da
     banca ATUAL (com lucro já incluído) — "quanto realmente tem em cada
     lugar agora, pra sacar"."""
-    resumo_geral = calcular_resumo(db, usuario_id)
-    banca_atual_global = resumo_geral["banca_atual"]
+    banca_atual_global = _banca_atual(db, usuario_id)
 
     casas, depositos_por_casa, saques_por_casa, lucro_por_casa_nome = _movimentacoes_e_lucro_por_casa(db, usuario_id)
 
@@ -598,9 +648,10 @@ def _calcular_unidade(banca: float) -> float:
 
 def obter_status_unidade(db: Session, usuario_id: int) -> dict:
     config = obter_configuracao(db, usuario_id)
-    resumo = calcular_resumo(db, usuario_id)
-    banca_atual = resumo["banca_atual"]
+    return _montar_status_unidade(config, _banca_atual(db, usuario_id, config))
 
+
+def _montar_status_unidade(config: models.Configuracao, banca_atual: float) -> dict:
     proxima_data = None
     pendente = False
     if config.data_ultimo_recalculo_unidade is not None:
@@ -621,11 +672,11 @@ def obter_status_unidade(db: Session, usuario_id: int) -> dict:
 
 def recalcular_unidade(db: Session, usuario_id: int) -> dict:
     config = obter_configuracao(db, usuario_id)
-    resumo = calcular_resumo(db, usuario_id)
-    config.unidade_atual = _calcular_unidade(resumo["banca_atual"])
+    banca_atual = _banca_atual(db, usuario_id, config)
+    config.unidade_atual = _calcular_unidade(banca_atual)
     config.data_ultimo_recalculo_unidade = date.today()
     db.commit()
-    return obter_status_unidade(db, usuario_id)
+    return _montar_status_unidade(config, banca_atual)
 
 
 def definir_intervalo_unidade(db: Session, usuario_id: int, dias: int) -> dict:
@@ -681,8 +732,7 @@ def iniciar_novo_ciclo(db: Session, usuario_id: int, nome: str | None = None) ->
     if ciclo_atual:
         ciclo_atual.data_fim = hoje - timedelta(days=1) if hoje > ciclo_atual.data_inicio else hoje
 
-    resumo = calcular_resumo(db, usuario_id)
-    banca_agora = resumo["banca_atual"]
+    banca_agora = _banca_atual(db, usuario_id)
 
     nome_final = nome or f"{MESES_PT[hoje.month]} {hoje.year}"
 

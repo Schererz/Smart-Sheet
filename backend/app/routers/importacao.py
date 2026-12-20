@@ -11,13 +11,17 @@ router = APIRouter(prefix="/importacao", tags=["importacao"])
 
 
 @router.post("/planilha")
-async def importar_planilha(
+def importar_planilha(
     arquivo: UploadFile = File(...),
     db: Session = Depends(get_db),
     usuario: models.Usuario = Depends(obter_usuario_atual),
 ):
+    # `def` (e não `async def`) de propósito: o acesso ao banco aqui é
+    # síncrono, e numa rota async ele travaria o servidor inteiro (todas
+    # as outras requisições) enquanto a planilha é processada. Como `def`,
+    # o FastAPI roda a função numa thread separada.
     nome = (arquivo.filename or "").lower()
-    conteudo = await arquivo.read()
+    conteudo = arquivo.file.read()
 
     if nome.endswith(".xlsx"):
         linhas = utils.ler_linhas_xlsx(conteudo)
@@ -42,7 +46,7 @@ async def importar_planilha(
             ),
         )
 
-    importadas = 0
+    apostas_validas: list[schemas.BetCreate] = []
     erros = []
 
     for i, linha in enumerate(linhas_dados, start=2):  # start=2: linha 1 é o cabeçalho
@@ -69,10 +73,13 @@ async def importar_planilha(
                 resultado=utils.normalizar_resultado(pega("resultado")),
                 origem=schemas.OrigemRegistro.manual,
             )
-            crud.criar_aposta(db, usuario.id, aposta)
-            importadas += 1
+            apostas_validas.append(aposta)
         except Exception as e:
             erros.append({"linha": i, "motivo": str(e)})
+
+    # grava todas as linhas válidas de uma vez (um commit só), em vez de
+    # várias idas ao banco por linha
+    importadas = crud.criar_apostas_em_lote(db, usuario.id, apostas_validas)
 
     return {
         "total_linhas": len(linhas_dados),

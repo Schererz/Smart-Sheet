@@ -55,7 +55,7 @@ class AuthService {
     // Confirma com o backend que o token ainda é válido (não foi invalidado
     // por um login em outro lugar, por exemplo).
     try {
-      final resposta = await http.get(_uri('/auth/eu'), headers: {'Authorization': 'Bearer $token'});
+      final resposta = await clienteHttp.get(_uri('/auth/eu'), headers: {'Authorization': 'Bearer $token'});
       if (resposta.statusCode != 200) {
         await _limparSessaoSalva();
         return false;
@@ -70,7 +70,7 @@ class AuthService {
   }
 
   Future<void> registrar(String nomeUsuario, String senha) async {
-    final resposta = await http.post(
+    final resposta = await clienteHttp.post(
       _uri('/auth/registrar'),
       headers: {'Content-Type': 'application/json'},
       body: jsonEncode({'nome_usuario': nomeUsuario, 'senha': senha}),
@@ -80,7 +80,7 @@ class AuthService {
   }
 
   Future<void> login(String nomeUsuario, String senha) async {
-    final resposta = await http.post(
+    final resposta = await clienteHttp.post(
       _uri('/auth/login'),
       headers: {'Content-Type': 'application/json'},
       body: jsonEncode({'nome_usuario': nomeUsuario, 'senha': senha}),
@@ -93,7 +93,7 @@ class AuthService {
     final token = SessaoAtual.token;
     if (token != null) {
       try {
-        await http.post(_uri('/auth/logout'), headers: {'Authorization': 'Bearer $token'});
+        await clienteHttp.post(_uri('/auth/logout'), headers: {'Authorization': 'Bearer $token'});
       } catch (_) {
         // mesmo que a chamada falhe (sem internet, etc.), desloga localmente
       }

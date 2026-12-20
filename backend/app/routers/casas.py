@@ -1,7 +1,7 @@
 """
 Casas de apostas não são mais uma lista fixa no código — o usuário cadastra
 as que usa. A lista cresce e se reordena sozinha: toda vez que uma casa é
-usada numa aposta (veja crud.registrar_uso_casa), o contador dela sobe, e
+usada numa aposta (veja crud._montar_aposta), o contador dela sobe, e
 `GET /casas` já devolve ordenado com as mais usadas primeiro. É isso que
 o app deve chamar pra montar a tela de seleção antes do usuário mandar a
 imagem.
