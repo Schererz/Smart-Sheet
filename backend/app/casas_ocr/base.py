@@ -8,9 +8,9 @@ from datetime import date
 from ..schemas import BlocoOCR
 
 # Etiquetas de status (em maiúsculas). Casa nova com outra palavra: acrescente aqui.
-STATUS_IGNORADOS = {"DEVOLVIDA", "DEVOLVIDO", "ANULADA", "ANULADO", "CANCELADA", "CANCELADO", "REEMBOLSADA"}
-STATUS_GREEN = {"GANHA", "GANHO", "VENCEDORA"}
-STATUS_RED = {"PERDIDA", "PERDIDO"}
+STATUS_IGNORADOS = {"DEVOLVIDA", "DEVOLVIDO", "ANULADA", "ANULADO", "CANCELADA", "CANCELADO", "REEMBOLSADA", "REEMBOLSO", "REEMBOLSADO"}
+STATUS_GREEN = {"GANHA", "GANHO", "VENCEDORA", "VITÓRIA", "VITORIA"}
+STATUS_RED = {"PERDIDA", "PERDIDO", "DERROTA"}
 
 
 @dataclass

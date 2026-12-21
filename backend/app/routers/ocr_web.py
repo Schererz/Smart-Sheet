@@ -35,6 +35,8 @@ GOOGLE_VISION_URL = "https://vision.googleapis.com/v1/images:annotate"
 # muito mais longe. Separar assim deixa a saída parecida com a do ML Kit do
 # celular, e os parsers conseguem usar a posição (esquerda/direita).
 FOLGA_ENTRE_COLUNAS = 1.5
+# palavra com menos que isso da altura da vizinha = letra de escudo/logo
+PROPORCAO_LETRA_DE_LOGO = 0.55
 
 
 @router.post("/ler-imagem", response_model=list[BlocoOCR])
@@ -136,12 +138,25 @@ def _agrupar_palavras_em_trechos(anotacoes_palavras: list) -> list[dict]:
         altura_media = sum(p["y_max"] - p["y_min"] for p in linha) / len(linha)
         atual = [linha[0]]
         for anterior, palavra in zip(linha, linha[1:]):
-            if palavra["x_min"] - anterior["x_max"] > altura_media * FOLGA_ENTRE_COLUNAS:
+            if (palavra["x_min"] - anterior["x_max"] > altura_media * FOLGA_ENTRE_COLUNAS
+                    or _tamanhos_destoam(anterior, palavra)):
                 trechos.append(_fechar_trecho(atual))
                 atual = []
             atual.append(palavra)
         trechos.append(_fechar_trecho(atual))
     return trechos
+
+
+def _tamanhos_destoam(a: dict, b: dict) -> bool:
+    """Letrinha de escudo/logo colada no texto (ex: "WOLLEN" ou "trentino
+    volley" no escudo ao lado do nome do time): palavra bem menor que a
+    vizinha. Vira um trecho separado, pra o leitor da casa poder descartar
+    pela posição. Pontuação solta ("...", ",") não conta."""
+    altura_a, altura_b = a["y_max"] - a["y_min"], b["y_max"] - b["y_min"]
+    menor = a if altura_a < altura_b else b
+    if not any(c.isalnum() for c in menor["texto"]):
+        return False
+    return min(altura_a, altura_b) < max(altura_a, altura_b) * PROPORCAO_LETRA_DE_LOGO
 
 
 def _juntar_palavras(textos: list[str]) -> str:
