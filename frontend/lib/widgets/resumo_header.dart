@@ -8,6 +8,7 @@ import '../utils/resumo_calculado.dart';
 import 'evolucao_banca_chart.dart';
 import 'calendario_lucro.dart';
 import 'estatisticas_grid.dart';
+import 'lucro_mensal_chart.dart';
 import 'resumo_casas_list.dart';
 import 'resumo_tipsters_list.dart';
 import 'seletor_periodo.dart';
@@ -169,6 +170,10 @@ class _ResumoHeaderState extends State<ResumoHeader> {
           const Text('Lucro por dia', style: TextStyle(color: AppColors.textoSecundario, fontSize: 13, fontWeight: FontWeight.w600)),
           const SizedBox(height: 8),
           CalendarioLucro(pontos: widget.lucroPorDia, mesInicial: _periodo.mes),
+          const SizedBox(height: 22),
+          const Text('Lucro por mês', style: TextStyle(color: AppColors.textoSecundario, fontSize: 13, fontWeight: FontWeight.w600)),
+          const SizedBox(height: 8),
+          LucroMensalChart(apostas: apostasFiltradas),
           const SizedBox(height: 18),
           const Text('Resumo por casa', style: TextStyle(color: AppColors.textoSecundario, fontSize: 13, fontWeight: FontWeight.w600)),
           const SizedBox(height: 8),
