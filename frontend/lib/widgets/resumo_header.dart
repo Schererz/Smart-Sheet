@@ -6,7 +6,6 @@ import '../models/casa.dart';
 import '../theme/app_theme.dart';
 import '../utils/resumo_calculado.dart';
 import 'evolucao_banca_chart.dart';
-import 'lucro_chart.dart';
 import 'calendario_lucro.dart';
 import 'estatisticas_grid.dart';
 import 'resumo_casas_list.dart';
@@ -170,10 +169,6 @@ class _ResumoHeaderState extends State<ResumoHeader> {
           SeletorPeriodo(selecionado: _periodo, onSelecionar: (p) => setState(() => _periodo = p)),
           const SizedBox(height: 10),
           EvolucaoBancaChart(pontos: construirEvolucaoLocal(apostasFiltradas, bancaInicioPeriodo)),
-          const SizedBox(height: 18),
-          const Text('Lucro por aposta', style: TextStyle(color: AppColors.textoSecundario, fontSize: 13)),
-          const SizedBox(height: 8),
-          LucroBarChart(apostas: apostasFiltradas),
           const SizedBox(height: 16),
           EstatisticasGrid(resumo: resumoPeriodo),
           const SizedBox(height: 22),
