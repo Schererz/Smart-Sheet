@@ -328,7 +328,7 @@ def calcular_resumo(db: Session, usuario_id: int) -> dict:
         "taxa_acerto": taxa_acerto,
         "roi": roi,
         "banca_inicial": config.banca_inicial,
-        "banca_atual": round(config.banca_inicial + lucro_total, 2),
+        "banca_atual": _banca_atual(db, usuario_id, config),
         "odd_media": round(odd_media, 2) if odd_media else None,
         "valor_medio_apostado": round(valor_medio_apostado, 2) if valor_medio_apostado else None,
         "maior_lucro": round(maior_lucro, 2) if maior_lucro is not None and maior_lucro > 0 else None,
@@ -338,19 +338,12 @@ def calcular_resumo(db: Session, usuario_id: int) -> dict:
 
 
 def obter_resumo_por_casa(db: Session, usuario_id: int) -> list[dict]:
-    """Estatísticas separadas por casa — antes fazia 1 consulta pra cada
-    casa cadastrada (N+1); agora é uma consulta só, agrupada por casa
-    (GROUP BY), não importa quantas casas existam.
+    """Estatísticas separadas por casa — uma consulta agrupada (GROUP BY)
+    pras apostas, não importa quantas casas existam.
 
-    A banca "inicial" de cada casa deixou de ser um campo digitado à mão
-    (Casa.banca_inicial, hoje sem uso) e passou a ser calculada sozinha:
-    é a soma histórica de TODOS os depósitos já feitos ali (nunca
-    diminui, só cresce a cada depósito novo). A "atual" é essa soma,
-    menos os saques, mais o lucro das apostas na casa — reflete de
-    verdade quanto tem ali agora."""
-    casas, depositos_por_casa, saques_por_casa, _ = _movimentacoes_e_lucro_por_casa(db, usuario_id, incluir_lucro=False)
-    depositos_por_nome = {c.nome: depositos_por_casa.get(c.id, 0.0) for c in casas}
-    saques_por_nome = {c.nome: saques_por_casa.get(c.id, 0.0) for c in casas}
+    O saldo de cada casa (`banca_atual`) vem de calcular_distribuicao_banca,
+    a mesma conta da tela de saques e depósitos — os números batem nas duas."""
+    distribuicao = {_chave_normalizada(c["casa"]): c for c in calcular_distribuicao_banca(db, usuario_id)["casas"]}
 
     linhas = (
         db.query(
@@ -369,47 +362,36 @@ def obter_resumo_por_casa(db: Session, usuario_id: int) -> list[dict]:
         .group_by(models.Bet.casa_de_apostas)
         .all()
     )
-    stats_por_nome = {linha[0]: linha[1:] for linha in linhas}
+    stats_por_chave = {_chave_normalizada(linha[0] or ""): linha for linha in linhas}
 
-    # considera tanto quem já apostou quanto quem só tem depósito/saque
-    # até agora (senão uma casa recém-criada, ainda sem aposta, ficaria
-    # invisível aqui mesmo já tendo dinheiro alocado nela)
-    nomes_com_movimentacao = {
-        c.nome for c in casas if depositos_por_nome.get(c.nome) or saques_por_nome.get(c.nome)
-    }
-    todos_os_nomes = set(stats_por_nome.keys()) | nomes_com_movimentacao
+    # quem já apostou e quem só tem dinheiro parado (casa recém-criada, sem aposta ainda)
+    chaves = set(stats_por_chave) | set(distribuicao)
 
     resultado = []
-    for casa_nome in todos_os_nomes:
-        if casa_nome in stats_por_nome:
-            total_apostas, total_apostado, lucro_total, odd_media, ganhas, resolvidas_count = stats_por_nome[casa_nome]
+    for chave in chaves:
+        if chave in stats_por_chave:
+            nome, total_apostas, total_apostado, lucro_total, odd_media, ganhas, resolvidas_count = stats_por_chave[chave]
         else:
-            total_apostas, total_apostado, lucro_total, odd_media, ganhas, resolvidas_count = 0, 0.0, 0.0, None, 0, 0
+            nome, total_apostas, total_apostado, lucro_total, odd_media, ganhas, resolvidas_count = (
+                distribuicao[chave]["casa"], 0, 0.0, 0.0, None, 0, 0)
 
         total_apostado = total_apostado or 0.0
         lucro_total = lucro_total or 0.0
         ganhas = ganhas or 0
         resolvidas_count = resolvidas_count or 0
-
-        taxa_acerto = round(100 * ganhas / resolvidas_count, 1) if resolvidas_count else None
-        roi_apostado = round(100 * lucro_total / total_apostado, 1) if total_apostado else None
-
-        banca_inicial = depositos_por_nome.get(casa_nome, 0.0) or None
-        saques = saques_por_nome.get(casa_nome, 0.0)
-        banca_atual = round((banca_inicial or 0.0) - saques + lucro_total, 2) if banca_inicial is not None else None
-        roi_banca = round(100 * lucro_total / banca_inicial, 1) if banca_inicial else None
+        saldo = distribuicao.get(chave)
 
         resultado.append({
-            "casa": casa_nome,
+            "casa": saldo["casa"] if saldo else nome,
             "total_apostas": total_apostas,
             "total_apostado": round(total_apostado, 2),
             "lucro_total": round(lucro_total, 2),
-            "taxa_acerto": taxa_acerto,
+            "taxa_acerto": round(100 * ganhas / resolvidas_count, 1) if resolvidas_count else None,
             "odd_media": round(odd_media, 2) if odd_media else None,
-            "roi_apostado": roi_apostado,
-            "banca_inicial": banca_inicial,
-            "banca_atual": banca_atual,
-            "roi_banca": roi_banca,
+            "roi_apostado": round(100 * lucro_total / total_apostado, 1) if total_apostado else None,
+            "banca_inicial": saldo["depositos"] if saldo else None,  # total depositado
+            "banca_atual": saldo["valor"] if saldo else 0.0,          # saldo atual na casa
+            "roi_banca": None,
         })
 
     resultado.sort(key=lambda r: r["lucro_total"], reverse=True)
@@ -486,24 +468,63 @@ def obter_usuario_por_chat_id(db: Session, chat_id) -> models.Usuario | None:
     return db.query(models.Usuario).filter(models.Usuario.telegram_chat_id == str(chat_id)).first()
 
 
-def criar_movimentacao(db: Session, usuario_id: int, movimentacao: schemas.MovimentacaoCreate):
-    casa = db.query(models.Casa).filter(
-        models.Casa.id == movimentacao.casa_id, models.Casa.usuario_id == usuario_id
-    ).first()
-    if not casa:
-        return None
+TIPOS_COM_CASA = {"deposito", "saque", "ajuste"}
+TIPOS_DA_BANCA = {"aporte", "retirada", "ajuste"}  # ficam em MovimentacaoBanca
 
-    nova = models.MovimentacaoCasa(
-        usuario_id=usuario_id,
-        casa_id=movimentacao.casa_id,
-        tipo=movimentacao.tipo,
-        valor=movimentacao.valor,
-        data=movimentacao.data,
-    )
+
+def criar_movimentacao(db: Session, usuario_id: int, movimentacao: schemas.MovimentacaoCreate):
+    """Cria qualquer lançamento. Devolve None se a casa não existir, e
+    levanta ValueError com a mensagem pro usuário se faltar algum dado."""
+    tipo = movimentacao.tipo
+    casa = None
+    if tipo in TIPOS_COM_CASA:
+        if movimentacao.casa_id is None:
+            raise ValueError("Escolha a casa.")
+        casa = db.query(models.Casa).filter(
+            models.Casa.id == movimentacao.casa_id, models.Casa.usuario_id == usuario_id
+        ).first()
+        if not casa:
+            return None
+
+    if tipo == "ajuste":
+        if movimentacao.saldo_informado is None:
+            raise ValueError("Informe o saldo real da casa.")
+        saldo_app = next(
+            (c["valor"] for c in calcular_distribuicao_banca(db, usuario_id)["casas"] if c["casa_id"] == casa.id),
+            0.0,
+        )
+        nova = models.MovimentacaoBanca(
+            usuario_id=usuario_id, casa_id=casa.id, tipo="ajuste",
+            valor=round(movimentacao.saldo_informado - saldo_app, 2),
+            saldo_app=round(saldo_app, 2), saldo_informado=round(movimentacao.saldo_informado, 2),
+            data=movimentacao.data,
+        )
+    else:
+        if movimentacao.valor is None or movimentacao.valor <= 0:
+            raise ValueError("Digite um valor maior que zero.")
+        if tipo in ("aporte", "retirada"):
+            nova = models.MovimentacaoBanca(
+                usuario_id=usuario_id, casa_id=None, tipo=tipo,
+                valor=round(movimentacao.valor, 2), data=movimentacao.data,
+            )
+        else:
+            nova = models.MovimentacaoCasa(
+                usuario_id=usuario_id, casa_id=casa.id, tipo=models.TipoMovimentacao(tipo),
+                valor=round(movimentacao.valor, 2), data=movimentacao.data,
+            )
     db.add(nova)
     db.commit()
     db.refresh(nova)
-    return nova
+    return _movimentacao_para_dict(nova)
+
+
+def _movimentacao_para_dict(m) -> dict:
+    tipo = m.tipo.value if hasattr(m.tipo, "value") else m.tipo
+    return {
+        "id": m.id, "casa_id": m.casa_id, "tipo": tipo, "valor": m.valor, "data": m.data,
+        "criado_em": m.criado_em,
+        "saldo_app": getattr(m, "saldo_app", None), "saldo_informado": getattr(m, "saldo_informado", None),
+    }
 
 
 def listar_movimentacoes(
@@ -512,21 +533,27 @@ def listar_movimentacoes(
     casa_id: int | None = None,
     data_inicio=None,
     data_fim=None,
-):
-    query = db.query(models.MovimentacaoCasa).filter(models.MovimentacaoCasa.usuario_id == usuario_id)
-    if casa_id is not None:
-        query = query.filter(models.MovimentacaoCasa.casa_id == casa_id)
-    if data_inicio is not None:
-        query = query.filter(models.MovimentacaoCasa.data >= data_inicio)
-    if data_fim is not None:
-        query = query.filter(models.MovimentacaoCasa.data <= data_fim)
-    return query.order_by(models.MovimentacaoCasa.data.desc(), models.MovimentacaoCasa.id.desc()).all()
+) -> list[dict]:
+    """Saques/depósitos e aportes/retiradas/ajustes juntos, mais recentes
+    primeiro. Filtrando por casa, aportes/retiradas (sem casa) ficam de fora."""
+    resultado = []
+    for modelo in (models.MovimentacaoCasa, models.MovimentacaoBanca):
+        query = db.query(modelo).filter(modelo.usuario_id == usuario_id)
+        if casa_id is not None:
+            query = query.filter(modelo.casa_id == casa_id)
+        if data_inicio is not None:
+            query = query.filter(modelo.data >= data_inicio)
+        if data_fim is not None:
+            query = query.filter(modelo.data <= data_fim)
+        resultado += [_movimentacao_para_dict(m) for m in query.all()]
+    resultado.sort(key=lambda m: (m["data"], m["criado_em"]), reverse=True)
+    return resultado
 
 
-def deletar_movimentacao(db: Session, usuario_id: int, movimentacao_id: int):
-    mov = db.query(models.MovimentacaoCasa).filter(
-        models.MovimentacaoCasa.id == movimentacao_id, models.MovimentacaoCasa.usuario_id == usuario_id
-    ).first()
+def deletar_movimentacao(db: Session, usuario_id: int, movimentacao_id: int, tipo: str = "deposito"):
+    """`tipo` diz em qual tabela está (os ids das duas tabelas podem repetir)."""
+    modelo = models.MovimentacaoBanca if tipo in TIPOS_DA_BANCA else models.MovimentacaoCasa
+    mov = db.query(modelo).filter(modelo.id == movimentacao_id, modelo.usuario_id == usuario_id).first()
     if not mov:
         return None
     db.delete(mov)
@@ -534,110 +561,113 @@ def deletar_movimentacao(db: Session, usuario_id: int, movimentacao_id: int):
     return mov
 
 
+def _aportes_e_retiradas(db: Session, usuario_id: int) -> tuple[float, float]:
+    somas = dict(
+        db.query(models.MovimentacaoBanca.tipo, func.sum(models.MovimentacaoBanca.valor))
+        .filter(models.MovimentacaoBanca.usuario_id == usuario_id,
+                models.MovimentacaoBanca.tipo.in_(["aporte", "retirada"]))
+        .group_by(models.MovimentacaoBanca.tipo)
+        .all()
+    )
+    return somas.get("aporte") or 0.0, somas.get("retirada") or 0.0
+
+
 def _banca_atual(db: Session, usuario_id: int, config: models.Configuracao | None = None) -> float:
-    """banca inicial + soma do lucro de todas as apostas. Mesmo valor que
-    calcular_resumo devolve em "banca_atual", mas com uma única soma em
-    vez do resumo inteiro (10 agregações) — pra quem só precisa disso."""
+    """banca inicial + lucro de todas as apostas + aportes − retiradas.
+    É A banca do app: o resumo, a unidade e a distribuição por casa usam
+    este mesmo número."""
     if config is None:
         config = obter_configuracao(db, usuario_id)
     lucro_total = (
         db.query(func.sum(models.Bet.lucro)).filter(models.Bet.usuario_id == usuario_id).scalar()
     ) or 0.0
-    return round(config.banca_inicial + lucro_total, 2)
+    aportes, retiradas = _aportes_e_retiradas(db, usuario_id)
+    return round(config.banca_inicial + lucro_total + aportes - retiradas, 2)
 
 
-def _movimentacoes_e_lucro_por_casa(db: Session, usuario_id: int, incluir_lucro: bool = True):
-    """Helper compartilhado entre as duas visões (depósito e saque):
-    devolve as casas, e os totais de depósito/saque/lucro agrupados por
-    casa — 3 consultas no total, não importa quantas casas existam (2 se
-    incluir_lucro=False, pra quem não usa o lucro por casa)."""
+def calcular_distribuicao_banca(db: Session, usuario_id: int) -> dict:
+    """ONDE ESTÁ A BANCA — a conta única que todas as telas usam:
+
+        banca  = banca inicial + lucro das apostas + aportes − retiradas
+        casa   = depósitos − saques + ajustes + lucro das apostas na casa
+        banco  = banca − soma das casas
+
+    Então banco + casas = banca, sempre (as porcentagens somam 100%).
+    Saldo negativo numa casa (ou no banco) significa lançamento faltando —
+    o "Ajustar saldo" da casa corrige.
+
+    São 4 consultas agrupadas, não importa quantas casas existam."""
+    config = obter_configuracao(db, usuario_id)
     casas = listar_casas(db, usuario_id)
+    por_chave: dict[str, dict] = {}
 
-    movimentacoes_agrupadas = (
-        db.query(
-            models.MovimentacaoCasa.casa_id,
-            models.MovimentacaoCasa.tipo,
-            func.sum(models.MovimentacaoCasa.valor),
-        )
+    def item(nome: str, casa_id: int | None = None) -> dict:
+        chave = _chave_normalizada(nome)
+        if chave not in por_chave:
+            por_chave[chave] = {"casa": nome, "casa_id": casa_id, "depositos": 0.0, "saques": 0.0,
+                                "ajustes": 0.0, "lucro": 0.0}
+        elif casa_id is not None and por_chave[chave]["casa_id"] is None:
+            por_chave[chave].update(casa=nome, casa_id=casa_id)
+        return por_chave[chave]
+
+    nome_por_id = {}
+    for c in casas:
+        item(c.nome, c.id)
+        nome_por_id[c.id] = c.nome
+
+    for casa_id, tipo, soma in (
+        db.query(models.MovimentacaoCasa.casa_id, models.MovimentacaoCasa.tipo, func.sum(models.MovimentacaoCasa.valor))
         .filter(models.MovimentacaoCasa.usuario_id == usuario_id)
         .group_by(models.MovimentacaoCasa.casa_id, models.MovimentacaoCasa.tipo)
-        .all()
-    )
-    depositos_por_casa: dict[int, float] = {}
-    saques_por_casa: dict[int, float] = {}
-    for casa_id, tipo, soma in movimentacoes_agrupadas:
-        if tipo == models.TipoMovimentacao.deposito:
-            depositos_por_casa[casa_id] = soma or 0.0
-        else:
-            saques_por_casa[casa_id] = soma or 0.0
+    ):
+        if casa_id in nome_por_id:
+            chave = "depositos" if tipo == models.TipoMovimentacao.deposito else "saques"
+            item(nome_por_id[casa_id], casa_id)[chave] += soma or 0.0
 
-    lucro_por_casa_nome: dict[str, float] = {}
-    if incluir_lucro:
-        lucro_por_casa_nome = dict(
-            db.query(models.Bet.casa_de_apostas, func.sum(models.Bet.lucro))
-            .filter(models.Bet.usuario_id == usuario_id)
-            .group_by(models.Bet.casa_de_apostas)
-            .all()
-        )
+    for casa_id, soma in (
+        db.query(models.MovimentacaoBanca.casa_id, func.sum(models.MovimentacaoBanca.valor))
+        .filter(models.MovimentacaoBanca.usuario_id == usuario_id, models.MovimentacaoBanca.tipo == "ajuste")
+        .group_by(models.MovimentacaoBanca.casa_id)
+    ):
+        if casa_id in nome_por_id:
+            item(nome_por_id[casa_id], casa_id)["ajustes"] += soma or 0.0
 
-    return casas, depositos_por_casa, saques_por_casa, lucro_por_casa_nome
+    lucro_total = 0.0
+    for nome, soma in (
+        db.query(models.Bet.casa_de_apostas, func.sum(models.Bet.lucro))
+        .filter(models.Bet.usuario_id == usuario_id)
+        .group_by(models.Bet.casa_de_apostas)
+    ):
+        lucro_total += soma or 0.0
+        if nome:
+            item(nome)["lucro"] += soma or 0.0
 
+    aportes, retiradas = _aportes_e_retiradas(db, usuario_id)
+    banca = round(config.banca_inicial + lucro_total + aportes - retiradas, 2)
 
-def calcular_capital_por_casa(db: Session, usuario_id: int) -> dict:
-    """Aba DEPÓSITO: soma quanto foi depositado em cada casa — só soma
-    de depósitos, nada de saque ou lucro misturado no meio. Casa que
-    nunca recebeu depósito nenhum simplesmente não aparece na lista
-    (diferente de aparecer com R$0, que seria confuso — significa que
-    aquela casa nunca teve um depósito registrado no app).
-
-    O "banco" é banca (fixa, a que o usuário escreve) menos a soma de
-    TODOS os depósitos — pode ficar negativo, o que significa que
-    depositou mais do que a banca configurada (veio do próprio bolso)."""
-    config = obter_configuracao(db, usuario_id)
-    banca_inicial = config.banca_inicial
-
-    casas, depositos_por_casa, _, _ = _movimentacoes_e_lucro_por_casa(db, usuario_id, incluir_lucro=False)
-
-    resultado_casas = []
-    total_depositado = 0.0
-    for casa in casas:
-        depositos = depositos_por_casa.get(casa.id, 0.0)
-        if depositos:  # só mostra casa que já recebeu depósito ao menos uma vez
-            total_depositado += depositos
-            resultado_casas.append({"casa": casa.nome, "valor": round(depositos, 2)})
-
-    banco = round(banca_inicial - total_depositado, 2)
-    return {"banco": banco, "casas": resultado_casas, "total": round(banca_inicial, 2)}
-
-
-def calcular_banca_por_localizacao(db: Session, usuario_id: int) -> dict:
-    """Aba SAQUE: mostra o saldo real disponível pra sacar de cada casa
-    (depósito − saque + lucro das apostas daquela casa), como fatia da
-    banca ATUAL (com lucro já incluído) — "quanto realmente tem em cada
-    lugar agora, pra sacar"."""
-    banca_atual_global = _banca_atual(db, usuario_id)
-
-    casas, depositos_por_casa, saques_por_casa, lucro_por_casa_nome = _movimentacoes_e_lucro_por_casa(db, usuario_id)
-
-    resultado_casas = []
-    total_alocado = 0.0
-    for casa in casas:
-        depositos = depositos_por_casa.get(casa.id, 0.0)
-        saques = saques_por_casa.get(casa.id, 0.0)
-        lucro_casa = lucro_por_casa_nome.get(casa.nome) or 0.0
-
-        saldo = depositos - saques + lucro_casa
-        if depositos or saques or lucro_casa:  # só mostra casas com alguma movimentação/aposta
-            total_alocado += saldo
-            resultado_casas.append({"casa": casa.nome, "valor": round(saldo, 2)})
-
-    banco = round(banca_atual_global - total_alocado, 2)
+    lista = []
+    for c in por_chave.values():
+        c["valor"] = round(c["depositos"] - c["saques"] + c["ajustes"] + c["lucro"], 2)
+        for k in ("depositos", "saques", "ajustes", "lucro"):
+            c[k] = round(c[k], 2)
+        if abs(c["valor"]) >= 0.01:  # casa zerada não ocupa espaço na tela
+            lista.append(c)
+    lista.sort(key=lambda c: c["valor"], reverse=True)
 
     return {
-        "banco": banco,
-        "casas": resultado_casas,
-        "total": round(banca_atual_global, 2),
+        "banco": round(banca - sum(c["valor"] for c in lista), 2),
+        "casas": lista,
+        "total": banca,
+        "banca_inicial": config.banca_inicial,
+        "lucro_total": round(lucro_total, 2),
+        "aportes": round(aportes, 2),
+        "retiradas": round(retiradas, 2),
     }
+
+
+# os dois nomes antigos (das abas Depósito e Saque) agora são a mesma conta
+calcular_banca_por_localizacao = calcular_distribuicao_banca
+calcular_capital_por_casa = calcular_distribuicao_banca
 
 
 # ---------------- Unidade ----------------

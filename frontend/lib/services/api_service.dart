@@ -146,12 +146,6 @@ class ApiService {
     _verificarErro(resposta);
   }
 
-  Future<BancaPorLocalizacao> obterCapitalPorCasa() async {
-    final resposta = await clienteHttp.get(_uri('/movimentacoes/capital-por-casa'), headers: _headers());
-    _verificarErro(resposta);
-    return BancaPorLocalizacao.fromJson(jsonDecode(utf8.decode(resposta.bodyBytes)));
-  }
-
   Future<List<ResumoPorCasa>> obterResumoPorCasa() async {
     final resposta = await clienteHttp.get(_uri('/apostas/resumo-por-casa'), headers: _headers());
     _verificarErro(resposta);
@@ -309,19 +303,23 @@ class ApiService {
 
 // ---------------- Movimentações (saques/depósitos) ----------------
 
+  /// depósito/saque: casa + valor. aporte/retirada: só valor.
+  /// ajuste: casa + saldoInformado (o servidor calcula a diferença).
   Future<Movimentacao> criarMovimentacao({
-    required int casaId,
     required TipoMovimentacao tipo,
-    required double valor,
+    int? casaId,
+    double? valor,
+    double? saldoInformado,
     required DateTime data,
   }) async {
     final resposta = await clienteHttp.post(
       _uri('/movimentacoes/'),
       headers: _headers(json: true),
       body: jsonEncode({
-        'casa_id': casaId,
         'tipo': tipo.valor,
-        'valor': valor,
+        if (casaId != null) 'casa_id': casaId,
+        if (valor != null) 'valor': valor,
+        if (saldoInformado != null) 'saldo_informado': saldoInformado,
         'data': data.toIso8601String().split('T').first,
       }),
     );
@@ -345,8 +343,12 @@ class ApiService {
     return lista.map((j) => Movimentacao.fromJson(j)).toList();
   }
 
-  Future<void> deletarMovimentacao(int id) async {
-    final resposta = await clienteHttp.delete(_uri('/movimentacoes/$id'), headers: _headers());
+  Future<void> deletarMovimentacao(Movimentacao mov) async {
+    // o tipo diz em qual tabela está (ids de saque/depósito e de aporte/ajuste podem repetir)
+    final resposta = await clienteHttp.delete(
+      _uri('/movimentacoes/${mov.id}', {'tipo': mov.tipo.valor}),
+      headers: _headers(),
+    );
     _verificarErro(resposta);
   }
 

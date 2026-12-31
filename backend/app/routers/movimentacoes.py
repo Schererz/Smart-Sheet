@@ -16,7 +16,10 @@ def criar_movimentacao(
     db: Session = Depends(get_db),
     usuario: models.Usuario = Depends(obter_usuario_atual),
 ):
-    nova = crud.criar_movimentacao(db, usuario.id, dados)
+    try:
+        nova = crud.criar_movimentacao(db, usuario.id, dados)
+    except ValueError as erro:
+        raise HTTPException(status_code=422, detail=str(erro))
     if not nova:
         raise HTTPException(status_code=404, detail="Casa não encontrada")
     return nova
@@ -36,10 +39,11 @@ def listar_movimentacoes(
 @router.delete("/{movimentacao_id}")
 def deletar_movimentacao(
     movimentacao_id: int,
+    tipo: schemas.TiposMovimentacao = "deposito",  # diz a tabela: os ids de saque/depósito e de aporte/ajuste podem repetir
     db: Session = Depends(get_db),
     usuario: models.Usuario = Depends(obter_usuario_atual),
 ):
-    deletada = crud.deletar_movimentacao(db, usuario.id, movimentacao_id)
+    deletada = crud.deletar_movimentacao(db, usuario.id, movimentacao_id, tipo)
     if not deletada:
         raise HTTPException(status_code=404, detail="Movimentação não encontrada")
     return {"ok": True}
@@ -58,5 +62,6 @@ def capital_por_casa(
     db: Session = Depends(get_db),
     usuario: models.Usuario = Depends(obter_usuario_atual),
 ):
-    """Aba Depósito: capital puro alocado em cada casa (sem lucro misturado)."""
+    """Nome antigo, mantido pra versões do app já abertas: hoje é a mesma
+    conta de /banca-por-localizacao (uma distribuição só da banca)."""
     return crud.calcular_capital_por_casa(db, usuario.id)

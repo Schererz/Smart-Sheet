@@ -7,7 +7,8 @@ import '../theme/app_theme.dart';
 import '../utils/resumo_calculado.dart';
 import 'evolucao_banca_chart.dart';
 import 'lucro_chart.dart';
-import 'lucro_por_dia_list.dart';
+import 'calendario_lucro.dart';
+import 'estatisticas_grid.dart';
 import 'resumo_casas_list.dart';
 import 'resumo_tipsters_list.dart';
 import 'seletor_periodo.dart';
@@ -54,7 +55,7 @@ class _ResumoHeaderState extends State<ResumoHeader> {
   /// período" quanto você já depositou no total, é uma pergunta diferente
   /// de "quanto rendeu nesse período").
   List<ResumoPorCasa> _resumoPorCasaFiltrado(List<Aposta> apostasFiltradas) {
-    final semFiltro = !_periodo.ehPersonalizado && _periodo.preset == PeriodoFiltro.tudo;
+    final semFiltro = _periodo.ehTudo;
     if (semFiltro) {
       // sem filtro: usa direto o que o backend já manda, sem recalcular
       // nada — evita duplicar lógica e os bugs de sincronia que isso já
@@ -93,7 +94,7 @@ class _ResumoHeaderState extends State<ResumoHeader> {
     final apostasFiltradas = _filtrarPorPeriodo();
     final resumoPeriodo = calcularResumoLocal(apostasFiltradas);
     final corLucroPeriodo = resumoPeriodo.lucroTotal >= 0 ? AppColors.green : AppColors.red;
-    final eTudo = !_periodo.ehPersonalizado && _periodo.preset == PeriodoFiltro.tudo;
+    final eTudo = _periodo.ehTudo;
 
     return Container(
       padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
@@ -136,13 +137,15 @@ class _ResumoHeaderState extends State<ResumoHeader> {
             spacing: 12,
             runSpacing: 4,
             children: [
+              // banca ATUAL (inicial + lucro + aportes − retiradas): o mesmo
+              // número da tela de saques e depósitos
               Text(
-                'Banca: ${formatoMoeda.format(widget.resumo.bancaInicial)}',
+                'Banca: ${formatoMoeda.format(widget.resumo.bancaAtual)}',
                 style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
               ),
-              if (widget.resumo.bancaInicial > 0)
+              if (widget.resumo.bancaAtual > 0)
                 Text(
-                  '1% = ${formatoMoeda.format(widget.resumo.bancaInicial / 100)}',
+                  '1% = ${formatoMoeda.format(widget.resumo.bancaAtual / 100)}',
                   style: const TextStyle(fontSize: 12, color: AppColors.textoSecundario),
                 ),
             ],
@@ -155,43 +158,12 @@ class _ResumoHeaderState extends State<ResumoHeader> {
           const Text('Lucro por aposta', style: TextStyle(color: AppColors.textoSecundario, fontSize: 13)),
           const SizedBox(height: 8),
           LucroBarChart(apostas: apostasFiltradas),
-          const SizedBox(height: 14),
-          Row(
-            children: [
-              _Estatistica(rotulo: 'Apostas', valor: '${resumoPeriodo.totalApostas}'),
-              _Estatistica(rotulo: 'ROI', valor: resumoPeriodo.roi != null ? '${resumoPeriodo.roi!.toStringAsFixed(1)}%' : '—'),
-              _Estatistica(
-                rotulo: 'Acerto',
-                valor: resumoPeriodo.taxaAcerto != null ? '${resumoPeriodo.taxaAcerto!.toStringAsFixed(0)}%' : '—',
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              _Estatistica(
-                rotulo: 'Odd média',
-                valor: resumoPeriodo.oddMedia != null ? resumoPeriodo.oddMedia!.toStringAsFixed(2) : '—',
-              ),
-              _Estatistica(
-                rotulo: 'Ticket médio',
-                valor: resumoPeriodo.valorMedioApostado != null
-                    ? formatoMoeda.format(resumoPeriodo.valorMedioApostado)
-                    : '—',
-              ),
-              _Estatistica(rotulo: 'Em aberto', valor: '${resumoPeriodo.apostasEmAberto}'),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              _Estatistica(rotulo: 'Total investido', valor: formatoMoeda.format(resumoPeriodo.totalApostado)),
-            ],
-          ),
+          const SizedBox(height: 16),
+          EstatisticasGrid(resumo: resumoPeriodo),
           const SizedBox(height: 22),
           const Text('Lucro por dia', style: TextStyle(color: AppColors.textoSecundario, fontSize: 13, fontWeight: FontWeight.w600)),
-          const SizedBox(height: 4),
-          LucroPorDiaList(pontos: widget.lucroPorDia),
+          const SizedBox(height: 8),
+          CalendarioLucro(pontos: widget.lucroPorDia, mesInicial: _periodo.mes),
           const SizedBox(height: 18),
           const Text('Resumo por casa', style: TextStyle(color: AppColors.textoSecundario, fontSize: 13, fontWeight: FontWeight.w600)),
           const SizedBox(height: 8),
@@ -200,26 +172,6 @@ class _ResumoHeaderState extends State<ResumoHeader> {
           const Text('Resumo por tipster', style: TextStyle(color: AppColors.textoSecundario, fontSize: 13, fontWeight: FontWeight.w600)),
           const SizedBox(height: 8),
           ResumoTipstersList(tipsters: calcularResumoPorTipsterLocal(apostasFiltradas)),
-        ],
-      ),
-    );
-  }
-}
-
-class _Estatistica extends StatelessWidget {
-  final String rotulo;
-  final String valor;
-
-  const _Estatistica({required this.rotulo, required this.valor});
-
-  @override
-  Widget build(BuildContext context) {
-    return Expanded(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(valor, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
-          Text(rotulo, style: const TextStyle(fontSize: 12, color: AppColors.textoSecundario)),
         ],
       ),
     );

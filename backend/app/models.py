@@ -112,6 +112,36 @@ class MovimentacaoCasa(Base):
     data = Column(Date, default=date.today, nullable=False)
     criado_em = Column(DateTime, default=datetime.utcnow, nullable=False)
 
+class MovimentacaoBanca(Base):
+    """Os outros lançamentos de dinheiro, além de saque/depósito:
+
+    - "aporte": dinheiro NOVO entrando na banca (do seu bolso pro banco).
+      Aumenta a banca. Sem casa.
+    - "retirada": dinheiro SAINDO da banca pra gastar (do banco pro seu
+      bolso). Diminui a banca. Sem casa.
+    - "ajuste": acerto do saldo de UMA casa pro valor real que aparece nela
+      (depósito/saque que ficou sem registrar). `valor` é a diferença
+      (real − o que o app calculava), pode ser negativa; `saldo_app` e
+      `saldo_informado` guardam os dois lados, pra ver depois o que faltava.
+      Move dinheiro entre a casa e o banco: a banca não muda.
+
+    Tabela separada de propósito: o servidor só cria tabelas novas ao
+    iniciar (create_all), não altera as que já existem — mexer no tipo
+    enum de movimentacoes_casa no Postgres exigiria migração.
+    """
+    __tablename__ = "movimentacoes_banca"
+
+    id = Column(Integer, primary_key=True, index=True)
+    usuario_id = Column(Integer, ForeignKey("usuarios.id"), nullable=False, index=True)
+    casa_id = Column(Integer, ForeignKey("casas.id"), nullable=True, index=True)
+    tipo = Column(String(20), nullable=False)
+    valor = Column(Float, nullable=False)
+    saldo_app = Column(Float, nullable=True)
+    saldo_informado = Column(Float, nullable=True)
+    data = Column(Date, default=date.today, nullable=False)
+    criado_em = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+
 class Bet(Base):
     __tablename__ = "bets"
 

@@ -1,7 +1,9 @@
 from datetime import date, datetime
-from pydantic import BaseModel, ConfigDict, field_validator
+from typing import Literal
 
-from .models import ResultadoAposta, OrigemRegistro, TipoMovimentacao
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from .models import ResultadoAposta, OrigemRegistro
 
 
 class UsuarioCreate(BaseModel):
@@ -83,33 +85,52 @@ class ResumoPorCasa(BaseModel):
     banca_atual: float | None
     roi_banca: float | None  # lucro / banca inicial DA CASA, em % (só existe se a banca da casa foi definida)
 
+TiposMovimentacao = Literal["deposito", "saque", "aporte", "retirada", "ajuste"]
+
+
 class MovimentacaoCreate(BaseModel):
-    casa_id: int
-    tipo: TipoMovimentacao
-    valor: float
-    data: date = date.today()
+    """deposito/saque: casa + valor. aporte/retirada: só valor (sem casa).
+    ajuste: casa + saldo_informado (o saldo real que aparece na casa) — o
+    servidor calcula a diferença pro que o app tinha."""
+    tipo: TiposMovimentacao
+    casa_id: int | None = None
+    valor: float | None = None
+    saldo_informado: float | None = None
+    data: date = Field(default_factory=date.today)
 
 
 class MovimentacaoOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
-    casa_id: int
-    tipo: TipoMovimentacao
-    valor: float
+    casa_id: int | None
+    tipo: TiposMovimentacao
+    valor: float  # no ajuste é a diferença (real − app), pode ser negativa
     data: date
     criado_em: datetime
+    saldo_app: float | None = None        # só no ajuste: o que o app calculava
+    saldo_informado: float | None = None  # só no ajuste: o saldo real informado
 
 
 class ItemBancaLocalizacao(BaseModel):
     casa: str
-    valor: float
+    valor: float  # saldo atual na casa = depósitos − saques + ajustes + lucro das apostas
+    casa_id: int | None = None
+    depositos: float = 0.0
+    saques: float = 0.0
+    ajustes: float = 0.0
+    lucro: float = 0.0
 
 
 class BancaPorLocalizacao(BaseModel):
-    banco: float  # dinheiro fora de qualquer casa, disponível pra depositar
+    """Onde está a banca. Sempre fecha: total = banco + soma das casas."""
+    banco: float  # dinheiro fora das casas (pode ficar negativo se faltar lançamento)
     casas: list[ItemBancaLocalizacao]
-    total: float  # deve ser sempre igual à banca_atual global
+    total: float  # banca atual = inicial + lucro + aportes − retiradas
+    banca_inicial: float = 0.0
+    lucro_total: float = 0.0
+    aportes: float = 0.0
+    retiradas: float = 0.0
 
 
 class PontoLucroDia(BaseModel):
