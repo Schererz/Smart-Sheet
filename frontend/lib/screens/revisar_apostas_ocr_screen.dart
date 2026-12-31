@@ -15,6 +15,7 @@ class ItemRevisaoOcr {
   Aposta? aposta; // null enquanto faltar odd ou valor
   bool selecionada;
   final bool jaRegistrada;
+  final int? atualizarId; // salva em aberto: salvar = atualizar o resultado dela
   final Uint8List? imagemBytes; // print de onde veio, mostrada ao editar
 
   ItemRevisaoOcr({
@@ -22,6 +23,7 @@ class ItemRevisaoOcr {
     required this.aposta,
     required this.selecionada,
     required this.jaRegistrada,
+    this.atualizarId,
     this.imagemBytes,
   });
 }
@@ -29,7 +31,8 @@ class ItemRevisaoOcr {
 /// Lista tudo que o OCR achou nas prints (podem ser várias apostas por
 /// imagem) pra conferir antes de salvar: dá pra desmarcar, tocar pra
 /// corrigir, e salvar todas de uma vez. As que já existem no app vêm
-/// desmarcadas.
+/// desmarcadas; as que estão salvas em aberto e a print mostra resolvidas
+/// vêm marcadas pra ATUALIZAR o resultado (em vez de criar outra).
 class RevisarApostasOcrScreen extends StatefulWidget {
   final String casa;
   final List<ItemRevisaoOcr> itens;
@@ -66,6 +69,7 @@ class RevisarApostasOcrScreen extends StatefulWidget {
       aposta: aposta,
       selecionada: aposta != null && !r.jaRegistrada,
       jaRegistrada: r.jaRegistrada,
+      atualizarId: r.atualizarId,
       imagemBytes: imagem,
     );
   }
@@ -120,14 +124,26 @@ class _RevisarApostasOcrScreenState extends State<RevisarApostasOcrScreen> {
     if (marcadas.isEmpty) return;
     setState(() => _salvando = true);
     try {
-      final criadas = await _api.criarApostasEmLote(
-        marcadas.map((i) => i.aposta!).toList(),
-        sugestoes: {for (final i in marcadas) i.aposta!: i.rascunho},
-      );
+      final novas = marcadas.where((i) => i.atualizarId == null).toList();
+      final atualizar = marcadas.where((i) => i.atualizarId != null).toList();
+      final criadas = novas.isEmpty
+          ? 0
+          : await _api.criarApostasEmLote(
+              novas.map((i) => i.aposta!).toList(),
+              sugestoes: {for (final i in novas) i.aposta!: i.rascunho},
+            );
+      for (final i in atualizar) {
+        await _api.atualizarAposta(i.atualizarId!, {
+          'resultado': i.aposta!.resultado.name,
+          if (i.aposta!.retornoPotencial != null) 'retorno_potencial': i.aposta!.retornoPotencial,
+        });
+      }
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(criadas == 1 ? '1 aposta salva' : '$criadas apostas salvas')),
-      );
+      final partes = [
+        if (criadas > 0) criadas == 1 ? '1 aposta salva' : '$criadas apostas salvas',
+        if (atualizar.isNotEmpty) atualizar.length == 1 ? '1 atualizada' : '${atualizar.length} atualizadas',
+      ];
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(partes.join(', '))));
       Navigator.pop(context, true);
     } catch (e) {
       if (mounted) {
@@ -258,6 +274,12 @@ class _CartaoRevisao extends StatelessWidget {
                         padding: EdgeInsets.only(bottom: 4),
                         child: Text('Já registrada no app',
                             style: TextStyle(fontSize: 11.5, color: AppColors.textoSecundario, fontWeight: FontWeight.w600)),
+                      )
+                    else if (item.atualizarId != null && a != null)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 4),
+                        child: Text('Em aberto no app — vai atualizar para $rotuloStatus',
+                            style: TextStyle(fontSize: 11.5, color: corStatus, fontWeight: FontWeight.w600)),
                       ),
                     if (a == null)
                       const Text('Faltou odd ou valor — toque pra completar',

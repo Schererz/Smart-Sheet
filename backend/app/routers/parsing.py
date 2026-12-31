@@ -37,6 +37,9 @@ class RascunhoOcr(RascunhoAposta):
     """Uma aposta encontrada na print, pronta pra tela de revisão."""
     tipster: str | None = TIPSTER_PADRAO_OCR
     ja_registrada: bool = False  # já existe aposta igual (casa, data, odd, valor, descrição)
+    # já existe aposta igual EM ABERTO e a print mostra o resultado: é pra
+    # atualizar essa aposta (PATCH /apostas/{id}) em vez de criar outra
+    atualizar_id: int | None = None
 
 
 class ResultadoAnaliseVarias(BaseModel):
@@ -91,24 +94,38 @@ def _chave_aposta(data, odd, valor, descricao) -> tuple:
 
 
 def _marcar_ja_registradas(db: Session, usuario_id: int, casa: str, rascunhos: list[RascunhoOcr]) -> None:
+    """Compara com o que já está salvo (mesma casa, data, odd, valor e descrição):
+    - igual e já resolvida (ou a print também está em aberto): `ja_registrada`;
+    - igual mas salva EM ABERTO, e a print já mostra green/red: `atualizar_id`
+      (a aposta resolveu depois de registrada);
+    - repetida dentro da própria lista: `ja_registrada`."""
     datas = {r.data_sugerida for r in rascunhos if r.data_sugerida}
-    existentes = set()
+    existentes: dict[tuple, tuple[int, str]] = {}
     if datas:
         nome_casa = crud.canonicalizar_nome_casa(db, usuario_id, casa)
         for a in (
-            db.query(models.Bet.data, models.Bet.odd, models.Bet.valor_apostado, models.Bet.descricao)
+            db.query(models.Bet.id, models.Bet.data, models.Bet.odd, models.Bet.valor_apostado,
+                     models.Bet.descricao, models.Bet.resultado)
             .filter(
                 models.Bet.usuario_id == usuario_id,
                 models.Bet.casa_de_apostas == nome_casa,
                 models.Bet.data.in_(datas),
             )
         ):
-            existentes.add(_chave_aposta(a.data, a.odd, a.valor_apostado, a.descricao))
+            resultado = a.resultado.value if hasattr(a.resultado, "value") else str(a.resultado)
+            existentes[_chave_aposta(a.data, a.odd, a.valor_apostado, a.descricao)] = (a.id, resultado)
 
     vistas = set()
     for r in rascunhos:
         chave = _chave_aposta(r.data_sugerida, r.odd, r.valor_apostado, r.descricao)
-        r.ja_registrada = chave in existentes or chave in vistas
+        if chave in vistas:
+            r.ja_registrada = True
+        elif chave in existentes:
+            aposta_id, resultado_salvo = existentes[chave]
+            if resultado_salvo == "aberto" and r.resultado_sugerido in ("green", "red"):
+                r.atualizar_id = aposta_id
+            else:
+                r.ja_registrada = True
         vistas.add(chave)
 
 

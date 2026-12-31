@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart' show XFile;
 
+import '../models/aposta.dart';
 import '../models/bloco_ocr.dart';
 import '../services/api_service.dart';
 import '../services/ocr_service.dart';
@@ -58,13 +59,13 @@ class _CapturarApostaScreenState extends State<CapturarApostaScreen> {
 
   /// Lê todas as prints da fila (cada uma pode ter várias apostas), junta
   /// tudo e abre UMA tela de revisão no fim — em vez de um formulário por
-  /// print. A mesma aposta aparecendo em duas prints vem marcada como
-  /// repetida pelo servidor.
+  /// print. A mesma aposta em duas prints da fila fica marcada uma vez só —
+  /// e, se numa está em aberto e na outra já resolvida, vale a resolvida.
   Future<void> _processarFila() async {
     setState(() => _processando = true);
 
     final itens = <ItemRevisaoOcr>[];
-    final chavesVistas = <String>{};
+    final vistas = <String, ItemRevisaoOcr>{}; // aposta -> item que ficou marcado
     var ignoradas = 0;
     var incompletas = 0;
     var falhas = 0;
@@ -85,7 +86,17 @@ class _CapturarApostaScreenState extends State<CapturarApostaScreen> {
           // compara dentro de uma print e com o que já está salvo)
           final s = r.rascunho;
           final chave = '${s.dataSugerida}|${s.odd}|${s.valorApostado}|${s.descricao}';
-          if (s.odd != null && !chavesVistas.add(chave)) item.selecionada = false;
+          final anterior = s.odd != null ? vistas[chave] : null;
+          if (anterior == null) {
+            if (s.odd != null) vistas[chave] = item;
+          } else if (anterior.aposta?.resultado == ResultadoAposta.aberto &&
+              item.aposta != null &&
+              item.aposta!.resultado != ResultadoAposta.aberto) {
+            anterior.selecionada = false; // a desta print já mostra o resultado
+            vistas[chave] = item;
+          } else {
+            item.selecionada = false;
+          }
           itens.add(item);
         }
       } catch (e) {

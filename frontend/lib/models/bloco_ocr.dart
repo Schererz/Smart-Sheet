@@ -87,14 +87,16 @@ class RascunhoOcr {
   final RascunhoAposta rascunho;
   final String? tipster;
   final bool jaRegistrada; // já existe aposta igual salva (ou repetida nas prints)
+  final int? atualizarId; // aposta igual salva EM ABERTO que a print mostra resolvida
 
-  RascunhoOcr({required this.rascunho, this.tipster, this.jaRegistrada = false});
+  RascunhoOcr({required this.rascunho, this.tipster, this.jaRegistrada = false, this.atualizarId});
 
   factory RascunhoOcr.fromJson(Map<String, dynamic> json) {
     return RascunhoOcr(
       rascunho: RascunhoAposta.fromJson(json),
       tipster: json['tipster'] as String?,
       jaRegistrada: json['ja_registrada'] as bool? ?? false,
+      atualizarId: json['atualizar_id'] as int?,
     );
   }
 }
