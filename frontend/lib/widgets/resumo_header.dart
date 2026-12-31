@@ -96,6 +96,17 @@ class _ResumoHeaderState extends State<ResumoHeader> {
     final corLucroPeriodo = resumoPeriodo.lucroTotal >= 0 ? AppColors.green : AppColors.red;
     final eTudo = _periodo.ehTudo;
 
+    // Banca no fim do período = banca de hoje menos o lucro das apostas
+    // DEPOIS do período; no começo = fim menos o lucro do período.
+    // (Aportes/retiradas não têm data no dashboard: ficam na banca toda.)
+    final fimPeriodo = _periodo.fim;
+    final lucroDepois = fimPeriodo == null
+        ? 0.0
+        : widget.apostas.where((a) => a.data.isAfter(fimPeriodo)).fold<double>(0, (s, a) => s + (a.lucro ?? 0));
+    final bancaFimPeriodo = widget.resumo.bancaAtual - lucroDepois;
+    final bancaInicioPeriodo = bancaFimPeriodo - resumoPeriodo.lucroTotal;
+    final variacaoPct = bancaInicioPeriodo > 0 ? 100 * resumoPeriodo.lucroTotal / bancaInicioPeriodo : null;
+
     return Container(
       padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
       decoration: const BoxDecoration(
@@ -137,15 +148,20 @@ class _ResumoHeaderState extends State<ResumoHeader> {
             spacing: 12,
             runSpacing: 4,
             children: [
-              // banca ATUAL (inicial + lucro + aportes − retiradas): o mesmo
-              // número da tela de saques e depósitos
+              // banca do começo → fim do período escolhido. Em "Tudo", o fim
+              // é a banca de hoje (o mesmo número da tela de saques e depósitos)
               Text(
-                'Banca: ${formatoMoeda.format(widget.resumo.bancaAtual)}',
+                'Banca: ${formatoMoeda.format(bancaInicioPeriodo)} → ${formatoMoeda.format(bancaFimPeriodo)}',
                 style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
               ),
-              if (widget.resumo.bancaAtual > 0)
+              if (variacaoPct != null)
                 Text(
-                  '1% = ${formatoMoeda.format(widget.resumo.bancaAtual / 100)}',
+                  '${variacaoPct >= 0 ? '+' : ''}${variacaoPct.toStringAsFixed(1).replaceAll('.', ',')}%',
+                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: corLucroPeriodo),
+                ),
+              if (bancaInicioPeriodo > 0)
+                Text(
+                  '1% = ${formatoMoeda.format(bancaInicioPeriodo / 100)}',
                   style: const TextStyle(fontSize: 12, color: AppColors.textoSecundario),
                 ),
             ],
@@ -153,7 +169,7 @@ class _ResumoHeaderState extends State<ResumoHeader> {
           const SizedBox(height: 16),
           SeletorPeriodo(selecionado: _periodo, onSelecionar: (p) => setState(() => _periodo = p)),
           const SizedBox(height: 10),
-          EvolucaoBancaChart(pontos: construirEvolucaoLocal(apostasFiltradas, widget.resumo.bancaInicial)),
+          EvolucaoBancaChart(pontos: construirEvolucaoLocal(apostasFiltradas, bancaInicioPeriodo)),
           const SizedBox(height: 18),
           const Text('Lucro por aposta', style: TextStyle(color: AppColors.textoSecundario, fontSize: 13)),
           const SizedBox(height: 8),
