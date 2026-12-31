@@ -17,7 +17,7 @@ import pytest
 from app.casas_ocr.casa_99play import ler_apostas
 from app.schemas import BlocoOCR
 
-HOJE = date(2026, 12, 19)  # as prints não têm ano: o leitor usa o ano de "hoje"
+HOJE = date(2026, 12, 31)  # as prints não têm ano: o leitor usa o ano de "hoje"
 LARGURA, ALTURA_PRINT = 1080, 1900
 ALTURA_CARTAO = 643
 
@@ -127,3 +127,59 @@ def test_cartao_cortado_no_topo_e_descartado():
     """Pedaço de cartão sem o cabeçalho "Simples" (cortado no topo da print) não vira aposta."""
     cortado = [b for b in _blocos_do_cartao(5, CARTOES[1][0]) if b.texto not in {"Simples", "GANHA"}]
     assert ler_apostas(cortado, HOJE) == []
+
+
+# ------------------------------------------------- Br365 (mesma plataforma)
+
+def _blocos_br365(topo, selecao, mercado, times, fim_times, status=None, cashout=False):
+    """Cartão no formato da Br365: valor no cabeçalho, botão Compartilhar,
+    sem etiqueta quando em aberto, e às vezes um botão de Cashout."""
+    blocos = [
+        _bloco("50,00 Simples", 65, topo + 70, 290, 45),
+        _bloco("Compartilhar", 790, topo + 70, 200),
+        _bloco("1.26 1.50", 850, topo + 190, 170),
+        _bloco(selecao, 136, topo + 190, 20 * len(selecao)),
+        _bloco(mercado, 136, topo + 245, 15 * len(mercado), 32),
+        _bloco(f"{times} {fim_times}", 136, topo + 295, 15 * len(times) + 150, 32),
+        _bloco("Aposta", 62, topo + 405, 105, 30),
+        _bloco("Retorno potencial" if status is None else "Retorno", 556, topo + 405, 270, 30),
+        _bloco("50,00 BRL", 62, topo + 460, 190),
+        _bloco("75,00 BRL", 556, topo + 460, 190),
+        _bloco("29/12 · 13:27 · ID 9999999999", 62, topo + (690 if cashout else 545), 440, 28),
+    ]
+    if status:
+        blocos.append(_bloco(status, 552, topo + 75, 105, 30))
+    if cashout:
+        blocos.append(_bloco("Cashout 42,56 BRL", 368, topo + 590, 345))
+    return blocos
+
+
+@pytest.mark.parametrize("fim_times,cashout", [("Hoje 21:00", True), ("Amanhã 00:30", False), ("● 0:0", True)])
+def test_br365_aposta_em_aberto(fim_times, cashout):
+    blocos = _blocos_br365(5, "Indiana Pacers", "Vencedor (incluindo Prorrogação)",
+                           "Indiana Pacers vs. LA Clippers", fim_times, cashout=cashout)
+    conferir(ler_apostas(blocos, HOJE), [dict(
+        descricao="Indiana Pacers - Vencedor (incluindo Prorrogação) - Indiana Pacers vs. LA Clippers",
+        odd=1.50, valor=50.0, retorno=75.0, resultado="aberto", data="2026-12-29")])
+
+
+def test_br365_varias_com_status():
+    blocos = (_blocos_br365(5, "Mais de 1,5", "Total de gols", "Hull vs. Leeds", "0:5", status="GANHA")
+              + _blocos_br365(645, "Watford (+1,5)", "Handicap", "Watford vs. Wolves", "0:0", status="DEVOLVIDA"))
+    conferir(ler_apostas(blocos, HOJE), [
+        dict(descricao="Mais de 1,5 - Total de gols - Hull vs. Leeds", odd=1.50, valor=50.0,
+             retorno=75.0, resultado="green", data="2026-12-29"),
+        dict(ignorada=True),
+    ])
+
+
+# ------------------------------------------------------------ virada do ano
+
+@pytest.mark.parametrize("hoje,esperado", [
+    (date(2026, 12, 31), date(2026, 12, 29)),  # mesmo ano
+    (date(2027, 1, 3), date(2026, 12, 29)),    # print de dezembro lida em janeiro
+    (date(2026, 12, 25), date(2026, 12, 29)),  # poucos dias no futuro (data do jogo) ainda é este ano
+])
+def test_data_sem_ano(hoje, esperado):
+    from app.casas_ocr.base import data_sem_ano
+    assert data_sem_ano(29, 12, hoje) == esperado

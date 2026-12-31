@@ -18,7 +18,7 @@ Regras (as mesmas da 99play):
 - Vitória -> green, Derrota -> red; Reembolso/Anulada -> ignorada;
   sem etiqueta conhecida -> aberto;
 - a data é a do jogo (é a única que a Stake mostra) e não traz ano: usa o
-  ano atual;
+  ano de hoje (ou o anterior, se cair no futuro);
 - o cartão termina em "Pagamento". Pedaço de cartão cortado no topo da
   print (sem seleção/mercado antes da data) é descartado.
 
@@ -31,7 +31,7 @@ import re
 from datetime import date
 
 from ..schemas import BlocoOCR
-from .base import ApostaLida, Linha, montar_linhas
+from .base import ApostaLida, Linha, data_sem_ano, montar_linhas
 
 COLUNA_TEXTO = 0.145   # o texto começa em ~0.15 da largura; ícones/escudos acabam antes
 COLUNA_PLACAR = 0.78   # placar (e etiqueta de status) ficam daqui pra direita
@@ -109,10 +109,7 @@ def _ler_cartao(linhas: list[Linha], hoje: date) -> ApostaLida | None:
     m = PADRAO_DATA.search(linhas[idx_data].texto)
     mes = MESES.get(m.group(2).lower())
     if mes:
-        try:
-            aposta.data = date(hoje.year, mes, int(m.group(1)))
-        except ValueError:
-            pass
+        aposta.data = data_sem_ano(int(m.group(1)), mes, hoje)
 
     times = []
     for linha in linhas[idx_data + 1:]:

@@ -3,7 +3,7 @@ Peças comuns aos leitores de print de várias apostas (casa_*.py).
 """
 import re
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
 
 from ..schemas import BlocoOCR
 
@@ -107,3 +107,21 @@ def montar_linhas(blocos: list[BlocoOCR]) -> list[Linha]:
 def normalizar_nome_casa(nome: str) -> str:
     """"99 Play" -> "99play": só letras/números minúsculos."""
     return re.sub(r"[^a-z0-9]", "", (nome or "").lower())
+
+
+# a data da print pode ser até alguns dias no futuro (a Stake mostra a data do JOGO)
+FOLGA_DATA_FUTURA = timedelta(days=7)
+
+
+def data_sem_ano(dia: int, mes: int, hoje: date) -> date | None:
+    """As prints mostram só dia/mês. Usa o ano de `hoje`; se isso cair mais
+    de uma semana no futuro, é do ano anterior (print de dezembro lida em
+    janeiro). None se dia/mês não formam uma data."""
+    for ano in (hoje.year, hoje.year - 1):
+        try:
+            data = date(ano, mes, dia)
+        except ValueError:
+            return None
+        if data <= hoje + FOLGA_DATA_FUTURA:
+            return data
+    return data

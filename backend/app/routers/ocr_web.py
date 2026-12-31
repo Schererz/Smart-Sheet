@@ -37,6 +37,8 @@ GOOGLE_VISION_URL = "https://vision.googleapis.com/v1/images:annotate"
 FOLGA_ENTRE_COLUNAS = 1.5
 # palavra com menos que isso da altura da vizinha = letra de escudo/logo
 PROPORCAO_LETRA_DE_LOGO = 0.55
+# distância entre palavras (em múltiplos da altura da letra) abaixo da qual não há espaço
+ESPACO_MINIMO = 0.2
 
 
 @router.post("/ler-imagem", response_model=list[BlocoOCR])
@@ -159,23 +161,36 @@ def _tamanhos_destoam(a: dict, b: dict) -> bool:
     return min(altura_a, altura_b) < max(altura_a, altura_b) * PROPORCAO_LETRA_DE_LOGO
 
 
-def _juntar_palavras(textos: list[str]) -> str:
-    """Junta as palavras com espaço, menos onde a pontuação encosta na palavra.
+def _juntar_palavras(palavras: list[dict]) -> str:
+    """Junta as palavras do trecho, com espaço só onde a imagem tem espaço.
 
-    A Vision devolve "(", ")", "...", "," etc. como palavras separadas; juntar
-    tudo com espaço daria "Fulham ( +1,5 )" em vez de "Fulham (+1,5)".
+    A Vision devolve "(", ")", "-", "/", "...", "," etc. como palavras
+    separadas; juntar tudo com espaço daria "Fulham ( +1,5 )" e "Pts - Ast"
+    em vez de "Fulham (+1,5)" e "Pts-Ast". Então, quando um dos lados é um
+    símbolo solto, fica sem espaço se a distância entre as caixas for menor
+    que ESPACO_MINIMO x a altura da letra (um espaço de verdade fica acima
+    disso). Entre duas palavras normais sempre vai espaço: em negrito as
+    caixas são largas e um espaço pode medir pouco. Pontuação que encosta
+    na palavra ("(", ")", ",", "...") também fica colada.
     """
     texto = ""
-    for palavra in textos:
-        if texto and not texto.endswith(("(", "[")) and not palavra.startswith((")", "]", ",", ".", ":", ";", "!", "?", "%")):
-            texto += " "
-        texto += palavra
+    anterior = None
+    for palavra in palavras:
+        if anterior is not None:
+            altura = max(anterior["y_max"] - anterior["y_min"], palavra["y_max"] - palavra["y_min"], 1)
+            simbolo = not any(c.isalnum() for c in anterior["texto"]) or not any(c.isalnum() for c in palavra["texto"])
+            colado = simbolo and palavra["x_min"] - anterior["x_max"] < altura * ESPACO_MINIMO
+            pontuacao = texto.endswith(("(", "[")) or palavra["texto"].startswith((")", "]", ",", ".", ":", ";", "!", "?", "%"))
+            if not (colado or pontuacao):
+                texto += " "
+        texto += palavra["texto"]
+        anterior = palavra
     return texto
 
 
 def _fechar_trecho(palavras: list[dict]) -> dict:
     return {
-        "texto": _juntar_palavras([p["texto"] for p in palavras]),
+        "texto": _juntar_palavras(palavras),
         "x_min": min(p["x_min"] for p in palavras),
         "x_max": max(p["x_max"] for p in palavras),
         "y_min": min(p["y_min"] for p in palavras),

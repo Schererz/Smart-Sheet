@@ -5,7 +5,7 @@ Leitores de print por casa de apostas — tudo que é regra de OCR fica aqui.
         __init__.py     <- este arquivo: o REGISTRO (qual casa usa qual leitor)
         base.py         <- peças comuns: Linha, ApostaLida, montar_linhas...
         uma_aposta.py   <- leitores de print com UMA aposta (Betano, Bet365...)
-        casa_99play.py  <- leitor da tela de histórico da 99play (várias por print)
+        casa_99play.py  <- leitor da tela de histórico da 99play e da Br365 (várias por print)
         casa_stake.py   <- leitor da tela "Minhas apostas" da Stake (várias por print)
 
 Como adicionar uma casa nova com VÁRIAS apostas por print:
@@ -31,6 +31,7 @@ LeitorDeVarias = Callable[[list[BlocoOCR], date | None], list[ApostaLida]]
 
 LEITORES_DE_VARIAS: dict[str, LeitorDeVarias] = {
     "99play": casa_99play.ler_apostas,
+    "br365": casa_99play.ler_apostas,  # mesma plataforma da 99play
     "stake": casa_stake.ler_apostas,
 }
 

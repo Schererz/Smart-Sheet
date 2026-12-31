@@ -22,6 +22,7 @@ frontend/build/
 
 # Android
 frontend/android/.gradle/
+frontend/android/build/
 frontend/android/local.properties
 frontend/android/**/GeneratedPluginRegistrant.*
 frontend/android/key.properties
