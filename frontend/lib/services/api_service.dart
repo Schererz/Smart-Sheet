@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'dart:typed_data';
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart' show XFile;
 import '../models/movimentacao.dart';
@@ -20,12 +19,12 @@ import 'auth_service.dart';
 ///   pra enxergar o "localhost" da sua máquina.
 /// - Celular físico na mesma rede Wi-Fi: troque pelo IP da sua máquina,
 ///   ex: 'http://192.168.0.10:8000'.
-/// - Depois do deploy: troque pela URL pública do backend (ex: Render).
+/// - Produção: o backend roda na VM da Oracle (sempre ligado, sem o "cold
+///   start" do plano grátis do Render, que fazia o app levar ~1 min pra
+///   abrir depois de um tempo parado). nip.io é só um nome que aponta pro
+///   IP da VM, pra ela poder ter certificado HTTPS (o navegador exige).
 class ApiConfig {
-  static String get baseUrl {
-    if (kIsWeb) return 'https://smart-sheet-api.onrender.com';
-    return 'https://smart-sheet-api.onrender.com';
-  }
+  static const String baseUrl = 'https://146-235-43-48.nip.io';
 }
 
 /// Um único cliente HTTP pro app inteiro. Chamar `http.get(...)` direto
