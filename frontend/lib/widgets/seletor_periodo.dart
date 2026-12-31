@@ -6,13 +6,12 @@ import '../theme/app_theme.dart';
 /// Períodos "rolantes" (contados de hoje pra trás) e o "Tudo". Os meses do
 /// calendário (DEZ, NOV, OUT...) e o intervalo personalizado (📅) ficam em
 /// PeriodoSelecionado.
-enum PeriodoFiltro { dia1, semana1, mes1, tudo }
+enum PeriodoFiltro { dia1, semana1, tudo }
 
 extension PeriodoFiltroRotulo on PeriodoFiltro {
   String get rotulo => switch (this) {
         PeriodoFiltro.dia1 => '1D',
         PeriodoFiltro.semana1 => '1S',
-        PeriodoFiltro.mes1 => '1M',
         PeriodoFiltro.tudo => 'Tudo',
       };
 
@@ -21,7 +20,6 @@ extension PeriodoFiltroRotulo on PeriodoFiltro {
     return switch (this) {
       PeriodoFiltro.dia1 => hoje.subtract(const Duration(days: 1)),
       PeriodoFiltro.semana1 => hoje.subtract(const Duration(days: 7)),
-      PeriodoFiltro.mes1 => hoje.subtract(const Duration(days: 30)),
       PeriodoFiltro.tudo => null,
     };
   }
@@ -154,7 +152,7 @@ class SeletorPeriodo extends StatelessWidget {
       scrollDirection: Axis.horizontal,
       child: Row(
         children: [
-          for (final p in [PeriodoFiltro.dia1, PeriodoFiltro.semana1, PeriodoFiltro.mes1])
+          for (final p in [PeriodoFiltro.dia1, PeriodoFiltro.semana1])
             _chip(PeriodoSelecionado.preset(p)),
           for (final m in mesesAtalho()) _chip(PeriodoSelecionado.doMes(m)),
           _chip(PeriodoSelecionado.tudo),
