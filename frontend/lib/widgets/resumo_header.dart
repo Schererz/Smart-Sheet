@@ -95,15 +95,10 @@ class _ResumoHeaderState extends State<ResumoHeader> {
     final corLucroPeriodo = resumoPeriodo.lucroTotal >= 0 ? AppColors.green : AppColors.red;
     final eTudo = _periodo.ehTudo;
 
-    // Banca no fim do período = banca de hoje menos o lucro das apostas
-    // DEPOIS do período; no começo = fim menos o lucro do período.
-    // (Aportes/retiradas não têm data no dashboard: ficam na banca toda.)
-    final fimPeriodo = _periodo.fim;
-    final lucroDepois = fimPeriodo == null
-        ? 0.0
-        : widget.apostas.where((a) => a.data.isAfter(fimPeriodo)).fold<double>(0, (s, a) => s + (a.lucro ?? 0));
-    final bancaFimPeriodo = widget.resumo.bancaAtual - lucroDepois;
-    final bancaInicioPeriodo = bancaFimPeriodo - resumoPeriodo.lucroTotal;
+    // Banca do período = banca inicial (a configurada, ex: 2000) + lucro
+    // do período. Assim cada mês "começa" da mesma banca e dá pra comparar.
+    final bancaInicioPeriodo = widget.resumo.bancaInicial;
+    final bancaFimPeriodo = bancaInicioPeriodo + resumoPeriodo.lucroTotal;
     final variacaoPct = bancaInicioPeriodo > 0 ? 100 * resumoPeriodo.lucroTotal / bancaInicioPeriodo : null;
 
     return Container(
@@ -147,8 +142,7 @@ class _ResumoHeaderState extends State<ResumoHeader> {
             spacing: 12,
             runSpacing: 4,
             children: [
-              // banca do começo → fim do período escolhido. Em "Tudo", o fim
-              // é a banca de hoje (o mesmo número da tela de saques e depósitos)
+              // banca inicial → inicial + lucro do período escolhido
               Text(
                 'Banca: ${formatoMoeda.format(bancaInicioPeriodo)} → ${formatoMoeda.format(bancaFimPeriodo)}',
                 style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
